@@ -603,7 +603,7 @@ class PostedShiftCard extends StatelessWidget {
               child: Text(
                   status == 'open'
                       ? 'Waiting for a care physician to claim this shift. You will be notified when someone does.'
-                      : 'No care physician claimed this shift before it started, so it was closed. Please post it again; posting earlier gives more care physicians time to see it.',
+                      : 'No care physician claimed this shift before it started, so the shift posting was closed. Please post it again to give more care physicians time to view and claim it.',
                   style: TextStyle(
                       fontSize: 12,
                       color: status == 'open' ? CpColors.muted : CpColors.red)),

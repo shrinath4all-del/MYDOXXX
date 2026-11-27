@@ -33,7 +33,8 @@ class CareAgencyService {
   static const String agencyTypeNurse = 'nurse';
   static const String agencyTypeTechnician = 'technician';
 
-  static const int lateAfterMinutes = 15;
+  /// A physician who has not checked in this long after the start is late.
+  static const int lateAfterMinutes = 45;
   static const Duration absentAfter = Duration(hours: 4);
   static const Duration checkInOpensBefore = Duration(hours: 1);
 
@@ -123,8 +124,8 @@ class CareAgencyService {
     return 'scheduled';
   }
 
-  /// Minutes late: for a check-in made >15 min after the start, or for a
-  /// duty still not checked in >15 min after the start. 0 otherwise.
+  /// Minutes late: for a check-in made >45 min after the start, or for a
+  /// duty still not checked in >45 min after the start. 0 otherwise.
   static int lateMinutes(Map<String, dynamic> duty, DateTime now) {
     final start = asTime(duty['shiftStart']);
     if (start == null) return 0;
@@ -206,7 +207,7 @@ class CareAgencyService {
         case 'completed':
           s.completed++;
       }
-      // check-ins made more than 15 min late also count as late
+      // check-ins made more than 45 min late also count as late
       if (dutyState(d, now) != 'late' &&
           d['checkInAt'] != null &&
           lateMinutes(d, now) > 0) {

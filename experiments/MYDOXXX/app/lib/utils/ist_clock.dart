@@ -89,6 +89,11 @@ class IstClock {
     return t == null ? null : wall(t);
   }
 
+  /// The DEVICE's own zone offset in minutes. Only for telling devices apart
+  /// (the login-session fingerprint); never for showing or comparing times.
+  static int deviceZoneOffsetMinutes() =>
+      DateTime.now().timeZoneOffset.inMinutes;
+
   /// The India wall-clock time of [milliseconds] since the Unix epoch.
   static DateTime fromEpochMs(int milliseconds) => fromInstant(
       DateTime.fromMillisecondsSinceEpoch(milliseconds, isUtc: true));

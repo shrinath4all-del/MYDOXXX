@@ -837,7 +837,9 @@ class AuthService {
       if (!takeOver) {
         final remote = await SessionService.remoteSession(user.uid);
         final local = await SessionService.localId(user.uid);
-        if (remote.id.isNotEmpty && remote.id != local) {
+        // ask only when another device still uses the account (not this
+        // same device / browser, not a session idle for over an hour)
+        if (SessionService.needsConfirm(remote, local, IstClock.now())) {
           conflict = true;
           // keep the check paused while the user decides
           SessionService.pause(const Duration(minutes: 10));
@@ -871,8 +873,9 @@ class AuthService {
     await _sendVerificationTo(user);
     await _auth.signOut();
     throw Exception(
-        'Please verify your email first. We sent a link to $mail: open it, '
-        'then log in again. Check your spam folder too.');
+        "Please verify your email address before logging in. We've sent a "
+        'verification link to $mail. Please check your inbox (and spam '
+        'folder), verify your email, and try again.');
   }
 
   Future<UserModel> _loadProfileForLogin({String? expectedRole}) async {

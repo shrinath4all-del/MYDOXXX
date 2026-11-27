@@ -25,14 +25,9 @@ class _DoctorsOnLeaveScreenState extends State<NurseDoctorsOnLeaveScreen> {
   late DateTime _day = CareDutyClock.today(IstClock.now());
   bool _list = false;
 
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
-    'Nov', 'Dec'
-  ];
-
   String get _dayText {
     final today = CareDutyClock.today(IstClock.now());
-    final d = '${_day.day} ${_months[_day.month - 1]} ${_day.year}';
+    final d = mdy(_day);
     final diff = _day.difference(today).inDays;
     return diff == 0
         ? 'Today, $d'

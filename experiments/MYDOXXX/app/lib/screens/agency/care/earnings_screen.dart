@@ -12,7 +12,7 @@ import '../../../utils/error_messages.dart';
 import '../../../utils/responsive.dart';
 import '../../../utils/stream_cache.dart';
 import '../../care_physician/my_duties_view.dart' show clockText;
-import '../control_room_widgets.dart' show formatInr;
+import '../control_room_widgets.dart' show formatInr, mdy;
 import 'physician_photo.dart';
 
 String _rupees(int n) => formatInr(n);
@@ -107,6 +107,7 @@ class _EarningsViewState extends State<EarningsView> {
           final key = DutySlot.dateKey(_picked);
           final onDay = pickSnap.data!;
           final dayTotal = CareEarnings.total(onDay, _field, key);
+          final dayExpected = CareEarnings.expectedOn(onDay, _field, key);
           final worked = CareEarnings.workedOn(onDay, key);
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -162,7 +163,7 @@ class _EarningsViewState extends State<EarningsView> {
                   OutlinedButton.icon(
                     onPressed: _pickDate,
                     icon: const Icon(Icons.calendar_month_outlined),
-                    label: Text('${_picked.day} ${_monthNames[_picked.month - 1]} ${_picked.year}'),
+                    label: Text(mdy(_picked)),
                     style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 46)),
                   ),
                   const SizedBox(height: 12),
@@ -178,6 +179,15 @@ class _EarningsViewState extends State<EarningsView> {
                           fontSize: 26,
                           fontWeight: FontWeight.w900,
                           color: AppTheme.darkNavy)),
+                  if (dayExpected > 0) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                        'Still to come: ${_rupees(dayExpected)} from duties '
+                        'booked or in progress. It counts when the physician '
+                        'checks out.',
+                        style: const TextStyle(
+                            color: AppTheme.textMuted, fontSize: 12.5)),
+                  ],
                 ]),
               ),
               const SizedBox(height: 16),

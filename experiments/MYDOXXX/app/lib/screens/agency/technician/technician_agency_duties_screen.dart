@@ -12,12 +12,9 @@ import '../../technician/technician_my_duties_view.dart'
     show TechnicianDutyPhase, technicianPhaseOfShift, technicianPhaseOfSlot, technicianSlotRangeText, technicianClockText;
 import '../../../utils/ist_clock.dart';
 
-typedef _Cp = TechnicianStaffingService;
+import '../control_room_widgets.dart' show mdy;
 
-const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov',
-  'Dec'
-];
+typedef _Cp = TechnicianStaffingService;
 
 /// What the agency's own technicians are doing: where each one works,
 /// and their ongoing, upcoming and completed duties. Freelancers are not
@@ -48,7 +45,7 @@ class _AgencyDutiesScreenState extends State<TechnicianAgencyDutiesScreen> {
 
   String _dayText(DateTime utc) {
     final i = CareDutyClock.utcToIst(utc);
-    return '${i.day} ${_months[i.month - 1]}';
+    return mdy(i);
   }
 
   List<_Row> _rows(List<Map<String, dynamic>> shifts,

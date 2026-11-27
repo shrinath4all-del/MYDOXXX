@@ -37,6 +37,9 @@ class _SessionGuardState extends State<SessionGuard> {
   bool _kicking = false;
 
   Timer? _chatTimer;
+  // while this device holds the session: "still in use" every few minutes
+  Timer? _heartbeat;
+  bool _holding = false;
 
   @override
   void initState() {
@@ -116,6 +119,7 @@ class _SessionGuardState extends State<SessionGuard> {
     PushService.chatSignal.removeListener(_tryOpenChat);
     SessionService.recheck.removeListener(_recheck);
     _chatTimer?.cancel();
+    _heartbeat?.cancel();
     _authSub?.cancel();
     _docSub?.cancel();
     super.dispose();
@@ -125,10 +129,17 @@ class _SessionGuardState extends State<SessionGuard> {
     _docSub?.cancel();
     _docSub = null;
     _uid = user?.uid;
+    _heartbeat?.cancel();
+    _holding = false;
     if (user == null) {
       _kicking = false;
       return;
     }
+    _heartbeat = Timer.periodic(SessionService.heartbeatEvery, (_) {
+      final uid = _uid;
+      if (uid == null || !_holding || _kicking || SessionService.paused) return;
+      SessionService.heartbeat(uid).catchError((_) {});
+    });
     _docSub = AppDatabase.instance
         .collection('users')
         .doc(user.uid)
@@ -175,6 +186,7 @@ class _SessionGuardState extends State<SessionGuard> {
       } else {
         await SessionService.publish(uid, local);
       }
+      _holding = true;
       return;
     }
     if (local == null || local.isEmpty) {
@@ -184,9 +196,11 @@ class _SessionGuardState extends State<SessionGuard> {
       // one signed in and save a new id.
       if (remoteDevice == SessionService.deviceLabel) {
         await SessionService.claim(uid);
+        _holding = true;
         return;
       }
     }
+    _holding = local == remote;
     if (local != remote) await _signedOutElsewhere();
   }
 

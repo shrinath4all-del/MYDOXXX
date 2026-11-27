@@ -1,5 +1,6 @@
 import 'app_database.dart';
 import 'dart:math';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -75,6 +76,56 @@ class SessionService {
   /// Kind of device this is, as recorded in the account's session.
   static String get deviceLabel => _device;
 
+  /// A rough fingerprint of this device / browser (kind, screen, language,
+  /// time zone), so a login on the same device is recognised even when its
+  /// saved id is gone (cleared site data, a new local port in development).
+  static String get fingerprint {
+    try {
+      final d = PlatformDispatcher.instance;
+      final display = d.displays.isEmpty ? null : d.displays.first;
+      final size = display == null
+          ? ''
+          : '${display.size.width.round()}x${display.size.height.round()}@${display.devicePixelRatio}';
+      return [
+        _device,
+        size,
+        d.locale.toLanguageTag(),
+        IstClock.deviceZoneOffsetMinutes(),
+      ].join('|');
+    } catch (_) {
+      return _device;
+    }
+  }
+
+  /// A session not seen for this long has expired (the app was closed
+  /// without logging out): logging in elsewhere needs no confirmation.
+  static const Duration sessionIdle = Duration(hours: 1);
+
+  /// How often an open app tells the server it is still in use.
+  static const Duration heartbeatEvery = Duration(minutes: 10);
+
+  /// Whether logging in here should ask to sign the other session out:
+  /// only for another device whose session is still in use.
+  static bool needsConfirm(
+      ({String id, String device, DateTime? at, DateTime? seenAt, String fingerprint}) remote,
+      String? local,
+      DateTime now) {
+    if (remote.id.isEmpty || remote.id == local) return false;
+    if (remote.fingerprint.isNotEmpty && remote.fingerprint == fingerprint) {
+      return false; // the same device / browser
+    }
+    final seen = remote.seenAt ?? remote.at;
+    if (seen == null || now.difference(seen) > sessionIdle) return false;
+    return true;
+  }
+
+  /// The open app is still in use (keeps the session from expiring).
+  static Future<void> heartbeat(String uid) => AppDatabase.instance
+      .collection('users')
+      .doc(uid)
+      .set({'sessionSeenAt': IstClock.now().toIso8601String()},
+          SetOptions(merge: true));
+
   static Future<String?> localId([String? uid]) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -111,7 +162,9 @@ class SessionService {
     await AppDatabase.instance.collection('users').doc(uid).set({
       'sessionId': id,
       'sessionDevice': _device,
+      'sessionFingerprint': fingerprint,
       'sessionAt': IstClock.now().toIso8601String(),
+      'sessionSeenAt': IstClock.now().toIso8601String(),
     }, SetOptions(merge: true));
   }
 
@@ -120,12 +173,15 @@ class SessionService {
       AppDatabase.instance.collection('users').doc(uid).set({
         'sessionId': id,
         'sessionDevice': _device,
+        'sessionFingerprint': fingerprint,
         'sessionAt': IstClock.now().toIso8601String(),
+        'sessionSeenAt': IstClock.now().toIso8601String(),
       }, SetOptions(merge: true));
 
   /// The session currently recorded for the account (empty id: none).
-  static Future<({String id, String device, DateTime? at})> remoteSession(
-      String uid) async {
+  static Future<
+          ({String id, String device, DateTime? at, DateTime? seenAt, String fingerprint})>
+      remoteSession(String uid) async {
     try {
       final d = (await AppDatabase.instance
               .collection('users')
@@ -136,9 +192,11 @@ class SessionService {
         id: (d?['sessionId'] ?? '').toString(),
         device: (d?['sessionDevice'] ?? 'another device').toString(),
         at: IstClock.tryParse((d?['sessionAt'] ?? '').toString()),
+        seenAt: IstClock.tryParse((d?['sessionSeenAt'] ?? '').toString()),
+        fingerprint: (d?['sessionFingerprint'] ?? '').toString(),
       );
     } catch (_) {
-      return (id: '', device: '', at: null);
+      return (id: '', device: '', at: null, seenAt: null, fingerprint: '');
     }
   }
 
@@ -154,7 +212,9 @@ class SessionService {
         await ref.update({
           'sessionId': FieldValue.delete(),
           'sessionDevice': FieldValue.delete(),
+          'sessionFingerprint': FieldValue.delete(),
           'sessionAt': FieldValue.delete(),
+          'sessionSeenAt': FieldValue.delete(),
         });
       }
     } catch (_) {}

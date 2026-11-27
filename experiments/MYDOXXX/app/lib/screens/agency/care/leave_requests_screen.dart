@@ -28,11 +28,6 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
   final StreamCache _streams = StreamCache();
   bool _busy = false;
 
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
-    'Nov', 'Dec'
-  ];
-
   Future<void> _decide(Map<String, dynamic> r, bool approve) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -91,7 +86,7 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
                       padding: const EdgeInsets.only(bottom: 10),
                       child: Text(
                           waiting == 0
-                              ? 'Nothing waits for your answer.'
+                              ? 'No pending requests.'
                               : '$waiting waiting for your answer',
                           style: const TextStyle(
                               fontWeight: FontWeight.w800,
@@ -151,7 +146,7 @@ class _LeaveRequestsScreenState extends State<LeaveRequestsScreen> {
           const SizedBox(height: 8),
           if (slot != null)
             Text(
-                '${slot.date.day} ${_months[slot.date.month - 1]} ${slot.date.year} · ${slot.shift.label} ${slot.shift.timeText}',
+                '${mdy(slot.date)} · ${slot.shift.label} ${slot.shift.timeText}',
                 style: const TextStyle(fontWeight: FontWeight.w600)),
           if ((r['reason'] ?? '').toString().isNotEmpty)
             Text('Reason: ${r['reason']}',

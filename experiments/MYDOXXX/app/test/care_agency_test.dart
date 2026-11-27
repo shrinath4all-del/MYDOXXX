@@ -60,19 +60,23 @@ void main() {
   });
 
   group('duty status', () {
-    test('late after start + 15 min with no check-in', () {
+    test('late after start + 45 min with no check-in', () {
       final d = duty('a', startH: 9); // 09:00, now 10:00
       expect(CareAgencyService.dutyState(d, now), 'late');
       expect(CareAgencyService.lateMinutes(d, now), 60);
       expect(
           CareAgencyService.dutyState(
-              d, DateTime(2026, 10, 6, 9, 10)), 'scheduled');
+              d, DateTime(2026, 10, 6, 9, 40)), 'scheduled');
+      expect(
+          CareAgencyService.dutyState(
+              d, DateTime(2026, 10, 6, 9, 50)), 'late');
     });
 
-    test('check-in 25 min late shows "Late 25m"', () {
-      final d = duty('a', startH: 8, checkIn: at(8, 25));
+    test('check-in 50 min late shows "Late 50m"; 25 min is on time', () {
+      final d = duty('a', startH: 8, checkIn: at(8, 50));
       expect(CareAgencyService.dutyState(d, now), 'on_duty');
-      expect(CareAgencyService.lateMinutes(d, now), 25);
+      expect(CareAgencyService.lateMinutes(d, now), 50);
+      expect(CareAgencyService.lateMinutes(duty('c', startH: 8, checkIn: at(8, 25)), now), 0);
       final onTime = duty('b', startH: 8, checkIn: at(8, 10));
       expect(CareAgencyService.lateMinutes(onTime, now), 0);
     });
@@ -145,7 +149,7 @@ void main() {
       expect(s.onDutyNow, 1); // perm1
       expect(s.absent, 1);
       expect(s.completed, 1);
-      expect(s.late, 2); // emer1 not checked in + locum2 checked in 25m late
+      expect(s.late, 1); // emer1 not checked in (locum2's 25 min is on time)
       expect(s.onLeave, 1);
       expect(s.noJobToday, 1); // nojob1 (its duty was cancelled)
     });

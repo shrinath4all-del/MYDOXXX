@@ -413,6 +413,13 @@ exports.notifyDutyTeam = onDocumentWritten("duty_teams/{id}", async (event) => {
   }
 });
 
+/** The hospital (poster) of a duty team, or null. */
+async function hospitalOfTeam(teamId) {
+  if (!teamId) return null;
+  const team = await db.collection("duty_teams").doc(String(teamId)).get();
+  return team.exists ? team.data().posterId || null : null;
+}
+
 /** Leave and swap requests: offer them, then report the outcome. */
 exports.notifyDutyRequest = onDocumentWritten("duty_requests/{id}", async (event) => {
   const before = event.data.before.exists ? event.data.before.data() : null;
@@ -445,9 +452,30 @@ exports.notifyDutyRequest = onDocumentWritten("duty_requests/{id}", async (event
         data,
       });
     }
+    if (after.type === "leave") {
+      const hospital = await hospitalOfTeam(after.teamId);
+      if (hospital) {
+        await notify([hospital], {
+          title: "Leave request",
+          body: `${who} asked for leave on ${dutyText(after.sourceKey)}. The duty stays covered: a relief takes it once the leave is approved.`,
+          data,
+        });
+      }
+    }
     return;
   }
   if (before.status === after.status) return;
+
+  if (after.status === "withdrawn" && after.type === "leave") {
+    const to = [await hospitalOfTeam(after.teamId)];
+    if (after.approverId && after.approverId !== "platform") to.push(after.approverId);
+    await notify(to, {
+      title: "Leave withdrawn",
+      body: `${who} withdrew the leave request for ${dutyText(after.sourceKey)}${after.hospitalName ? ` at ${after.hospitalName}` : ""}. ${who} keeps the duty.`,
+      data,
+    });
+    return;
+  }
 
   if (["awaiting_agency", "awaiting_hospital"].includes(before.status) && after.status === "pending") {
     await notify([after.requesterUid], {

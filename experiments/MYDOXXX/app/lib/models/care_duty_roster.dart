@@ -60,9 +60,9 @@ extension DutyShiftInfo on DutyShift {
         DutyShift.night => 10,
       };
   String get timeText => switch (this) {
-        DutyShift.morning => '08:00 to 15:00',
-        DutyShift.evening => '15:00 to 22:00',
-        DutyShift.night => '22:00 to 08:00 (next day)',
+        DutyShift.morning => '8:00 AM to 3:00 PM',
+        DutyShift.evening => '3:00 PM to 10:00 PM',
+        DutyShift.night => '10:00 PM to 8:00 AM (next day)',
       };
 
   /// Position in the weekly table: who holds this shift in week 1.

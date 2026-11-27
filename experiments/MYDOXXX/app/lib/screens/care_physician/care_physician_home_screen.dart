@@ -48,9 +48,10 @@ class _CarePhysicianHomeScreenState extends State<CarePhysicianHomeScreen> {
   final StreamCache _streams = StreamCache();
   Timer? _tick;
   String _tab = 'jobs';
-  // a physician on a hospital duty team opens on the duty roster; this
-  // switches to the shifts, jobs and profile screens
-  bool _showLegacy = true;
+  // a physician placed in a full-time team opens on the Duty roster pill
+  // once; after the user picks a pill, that pill stays
+  bool _rosterShown = false;
+  bool _tabPicked = false;
   String _shiftFilter = 'all';
   String _jobFilter = 'all';
   final Set<String> _busy = {};
@@ -272,7 +273,6 @@ class _CarePhysicianHomeScreenState extends State<CarePhysicianHomeScreen> {
     setState(() => _busy.add(id));
     try {
       await _Cp.generateArrivalOtp(s);
-      _snack('OTP ready. Show it to the hospital.');
     } catch (e) {
       _snack(ErrorMessages.of(e, action: 'get the OTP'), error: true);
     } finally {
@@ -436,37 +436,18 @@ class _CarePhysicianHomeScreenState extends State<CarePhysicianHomeScreen> {
       stream: _streams.get('dutyTeams', () => CareDutyService.teamsOf(_uid)),
       builder: (context, teamSnap) {
         final onTeam = (teamSnap.data ?? const []).isNotEmpty;
-        if (!onTeam) return _legacyDashboard();
-        if (_showLegacy) {
-          return Scaffold(
-            body: _legacyDashboard(),
-            floatingActionButton: FloatingActionButton.extended(
-              onPressed: () => setState(() => _showLegacy = false),
-              icon: const Icon(Icons.calendar_month_rounded),
-              label: const Text('Duty roster'),
-            ),
-          );
+        // placed in a full-time team: the roster opens first (once)
+        if (onTeam && !_rosterShown) {
+          _rosterShown = true;
+          if (!_tabPicked) _tab = 'roster';
         }
-        return StreamBuilder<Map<String, dynamic>>(
-          stream: _streams.get('me', () => _Cp.profileStream(_uid)),
-          builder: (context, meSnap) {
-            final me = meSnap.data;
-            if (me == null) {
-              return const Scaffold(
-                  body: Center(child: CircularProgressIndicator()));
-            }
-            return CareDutyHomeScreen(
-              me: me,
-              onOpenShifts: () => setState(() => _showLegacy = true),
-              onLogout: _logout,
-            );
-          },
-        );
+        if (!onTeam && _tab == 'roster') _tab = 'jobs';
+        return _legacyDashboard(onTeam: onTeam);
       },
     );
   }
 
-  Widget _legacyDashboard() {
+  Widget _legacyDashboard({bool onTeam = false}) {
     return ResponsiveCenter(
       child: StreamBuilder<Map<String, dynamic>>(
         stream: _streams.get('me', () => _Cp.profileStream(_uid)),
@@ -513,7 +494,19 @@ class _CarePhysicianHomeScreenState extends State<CarePhysicianHomeScreen> {
                     shiftFilter: _shiftFilter,
                     jobFilter: _jobFilter,
                     busy: _busy,
-                    onTab: (t) => setState(() => _tab = t),
+                    onTab: (t) => setState(() {
+                      _tab = t;
+                      _tabPicked = true;
+                    }),
+                    rosterView: onTeam
+                        ? () => CareDutyHomeScreen(
+                              me: me,
+                              embedded: true,
+                              onOpenShifts: () =>
+                                  setState(() => _tab = 'jobs'),
+                              onLogout: _logout,
+                            )
+                        : null,
                     onShiftFilter: (f) => setState(() => _shiftFilter = f),
                     onJobFilter: (f) => setState(() => _jobFilter = f),
                     onClaim: (s) => _claim(s, me, mine),
@@ -574,6 +567,9 @@ class CarePhysicianView extends StatelessWidget {
   final String jobFilter;
   final Set<String> busy;
   final ValueChanged<String> onTab;
+
+  /// The duty roster under its pill (care physicians in a full-time team).
+  final Widget Function()? rosterView;
   final ValueChanged<String> onShiftFilter;
   final ValueChanged<String> onJobFilter;
   final ValueChanged<Map<String, dynamic>> onClaim;
@@ -608,6 +604,7 @@ class CarePhysicianView extends StatelessWidget {
     required this.jobFilter,
     this.busy = const {},
     required this.onTab,
+    this.rosterView,
     required this.onShiftFilter,
     required this.onJobFilter,
     required this.onClaim,
@@ -683,6 +680,7 @@ class CarePhysicianView extends StatelessWidget {
                 : switch (tab) {
                     'jobs' => _jobsTab(fittingJobs, teams),
                     'applied' => _appliedTab(),
+                    'roster' when rosterView != null => rosterView!(),
                     'duties' => _dutiesTab(),
                     'profile' => _profileTab(),
                     _ => _shiftsTab(shifts),
@@ -794,6 +792,8 @@ class CarePhysicianView extends StatelessWidget {
       'jobs': 'Jobs ($jobCount)',
       'shifts': 'Shifts ($shiftCount)',
       'applied': 'Applied ($appliedCount)',
+      // only for a care physician selected for a full-time job
+      if (rosterView != null) 'roster': 'Duty roster',
       'duties': 'My duties',
       'profile': 'Profile',
     };

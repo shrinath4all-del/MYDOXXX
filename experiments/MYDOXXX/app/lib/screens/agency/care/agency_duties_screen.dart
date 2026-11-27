@@ -13,22 +13,9 @@ import '../../care_physician/my_duties_view.dart'
     show DutyPhase, phaseOfShift, phaseOfSlot, slotRangeText, clockText;
 import '../../../utils/ist_clock.dart';
 
-typedef _Cp = CarePhysicianService;
+import '../control_room_widgets.dart' show mdy;
 
-const _months = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec'
-];
+typedef _Cp = CarePhysicianService;
 
 /// What the agency's care physicians are doing: where each one works, and
 /// their ongoing, upcoming and completed duties. Every hospital locum shift
@@ -61,7 +48,7 @@ class _AgencyDutiesScreenState extends State<AgencyDutiesScreen> {
 
   String _dayText(DateTime utc) {
     final i = CareDutyClock.utcToIst(utc);
-    return '${i.day} ${_months[i.month - 1]}';
+    return mdy(i);
   }
 
   List<_Row> _rows(List<Map<String, dynamic>> shifts,
