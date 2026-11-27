@@ -1,0 +1,128 @@
+// =====================================================================
+// DRAFT. NOT DEPLOYED. NOT TESTED IN AN EMULATOR. For review only.
+//
+// Security rules for the referral data added by the app:
+//   referrers/{id}   our marketing people (name, phone, their code)
+//   referrals/{uid}  who referred whom, one record per person
+//   referredBy       the same tag on the person's own profile
+//
+// This is a FRAGMENT to merge into the rules of a live database. It does
+// not replace experiments/MYDOXXX/cloud-test-room-rules/firestore.rules
+// (the private test room), and no deployment file points at it.
+//
+// Assumptions to confirm before use:
+//   1. Admins carry a custom claim `admin: true`. Today the app recognises
+//      the admin by an email address in its code, which is not a server
+//      check. Replace isAdmin() with whatever the live rules use.
+//   2. An agency record's id is the agency user's uid, or the record names
+//      them in `ownerUid` (the two forms the app reads).
+//   3. Staff profiles are stored under the person's uid in `nurses`,
+//      `care_physicians`, `technicians` and `therapists`.
+// =====================================================================
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    function ownsAgency(agencyId) {
+      return signedIn() && (
+        request.auth.uid == agencyId ||
+        get(/databases/$(database)/documents/agencies/$(agencyId))
+            .data.get('ownerUid', '') == request.auth.uid
+      );
+    }
+
+    // The referrer named in a new record really exists.
+    function referrerExists(type, id) {
+      return (type == 'agency'
+              && exists(/databases/$(database)/documents/agencies/$(id)))
+          || (type == 'marketing'
+              && exists(/databases/$(database)/documents/referrers/$(id)));
+    }
+
+    // ---- marketing people -------------------------------------------
+    // A code look-up reads ONE record by its key. Only the admin may list
+    // them all, so phone numbers cannot be harvested. Looking a code up
+    // before sign-in is refused on purpose; the app then checks the code
+    // when the account is created.
+    match /referrers/{id} {
+      allow get: if signedIn();
+      allow list: if isAdmin() || (signedIn() && request.query.limit <= 1);
+      allow create, update: if isAdmin();
+      // switched off, never deleted: old referrals keep a name to show
+      allow delete: if false;
+    }
+
+    // ---- who referred whom: written once, by the person themselves ----
+    match /referrals/{uid} {
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.role in
+            ['nurse', 'care_physician', 'technician', 'therapist']
+        && request.resource.data.referrerType in ['agency', 'marketing']
+        && request.resource.data.referrerId is string
+        && request.resource.data.via in ['signup', 'profile']
+        && referrerExists(request.resource.data.referrerType,
+                          request.resource.data.referrerId);
+
+      // permanent: nobody changes or removes it, the admin included
+      allow update, delete: if false;
+
+      // the person, the admin, and the agency that referred them
+      allow read: if isAdmin()
+        || (signedIn() && request.auth.uid == uid)
+        || ownsAgency(resource.data.referrerId);
+    }
+
+    // ---- the tag on the person's own profile --------------------------
+    // Add `&& referralUnchanged(uid)` to the existing `allow update` of
+    // nurses, care_physicians, technicians and therapists, and add
+    // `&& !('referredBy' in request.resource.data)` to their `allow create`.
+    //
+    // The tag may be set once, and only to match the referrals record that
+    // the same transaction writes. After that it can never change.
+    function referralUnchanged(uid) {
+      let before = resource.data.get('referredBy', null);
+      let after = request.resource.data.get('referredBy', null);
+      return before == after
+        || (before == null
+            && after.id == getAfter(
+                 /databases/$(database)/documents/referrals/$(uid))
+                 .data.referrerId);
+    }
+  }
+}
+
+// =====================================================================
+// Cases to prove in the emulator before this is used
+//
+// referrers
+//   - signed-out user cannot read or list
+//   - signed-in user can look up one record by inviteKey with limit 1
+//   - signed-in user cannot list without a limit, or with limit 2
+//   - only the admin can create or update; nobody can delete
+//
+// referrals
+//   - a person can create their own record once
+//   - a second create, an update and a delete are all refused
+//   - a person cannot create a record for another uid
+//   - a made-up referrerId (no such agency or marketing person) is refused
+//   - the person and the admin can read it; a stranger cannot
+//   - an agency can list `where referrerId == its own id`, and cannot list
+//     another agency's (check that this query is accepted as written)
+//
+// profile tag
+//   - first write of referredBy succeeds only together with a matching
+//     referrals record in the same transaction
+//   - changing or removing referredBy afterwards is refused
+//   - leaving the agency (clearing agencyId / agencyName) still succeeds
+//   - a new profile cannot be created with referredBy already filled in
+// =====================================================================
