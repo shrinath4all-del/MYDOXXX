@@ -8,6 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/care_duty_roster.dart';
 import 'care_physician_service.dart';
 import '../utils/ist_clock.dart';
+import 'lab_leave_sweep.dart';
 
 /// Duty teams: three care physicians (A, B, C) an agency sent to a hospital
 /// on a weekly rotation (see [CareDutyRoster]), with leave and swap requests.
@@ -107,6 +108,10 @@ class CareDutyService {
   /// MyDox admin approves).
   static Stream<List<Map<String, dynamic>>> leaveRequestsOfAgency(
           String approverId) =>
+      LabLeaveSweep.watch(_leaveRequestsOfAgency(approverId), _labAutoApprove);
+
+  static Stream<List<Map<String, dynamic>>> _leaveRequestsOfAgency(
+          String approverId) =>
       _combine(
         _db.collection(requestsCol)
             .where('approverId', isEqualTo: approverId)
@@ -168,7 +173,24 @@ class CareDutyService {
   }
 
   /// Requests a physician is part of: his team's, and leave cover he may take.
-  static Stream<List<Map<String, dynamic>>> requestsFor(String uid) => _combine(
+  static Stream<List<Map<String, dynamic>>> requestsFor(String uid) =>
+      LabLeaveSweep.watch(_requestsFor(uid), _labAutoApprove);
+
+  /// TEST LAB ONLY (see [LabLeaveSweep]): approves a short-notice leave whose
+  /// time is up, as the server sweep does where server functions run. The
+  /// request is read again inside the transaction, so a leave that was
+  /// declined, withdrawn or already approved is left alone.
+  static Future<void> _labAutoApprove(String requestId) {
+    final ref = _db.collection(requestsCol).doc(requestId);
+    return _db.runTransaction((tx) async {
+      final r = (await tx.get(ref)).data();
+      final now = IstClock.now();
+      if (r == null || !LeaveNotice.dueForAutoApproval(r, now)) return;
+      tx.update(ref, LabLeaveSweep.approval(r, now));
+    });
+  }
+
+  static Stream<List<Map<String, dynamic>>> _requestsFor(String uid) => _combine(
         _db
             .collection(requestsCol)
             .where('memberUids', arrayContains: uid)
