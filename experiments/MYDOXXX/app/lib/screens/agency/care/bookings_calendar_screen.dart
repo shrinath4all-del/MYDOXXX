@@ -116,6 +116,8 @@ class _AgencyBookingsScreenState extends State<AgencyBookingsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
                 MaxWidth(
+                  // a calendar reads best at phone / tablet width, also on web
+                  maxWidth: 640,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -165,13 +167,15 @@ class _AgencyBookingsScreenState extends State<AgencyBookingsScreen> {
                 () => setState(() => _kind = 'full'))),
       ]);
     } else if (_duty == null) {
-      body = GridView.count(
-        crossAxisCount: 2,
+      body = GridView(
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          mainAxisExtent: 132,
+        ),
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.25,
         children: [
           for (final t in _Day.dutyTypes)
             _card(
@@ -382,11 +386,13 @@ class _AgencyBookingsScreenState extends State<AgencyBookingsScreen> {
             ),
         ]),
         const SizedBox(height: 6),
-        GridView.count(
-          crossAxisCount: 7,
+        GridView(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 7,
+            mainAxisExtent: 52,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 1,
           children: [
             for (var i = 0; i < lead; i++) const SizedBox(),
             for (var d = 1; d <= days; d++)

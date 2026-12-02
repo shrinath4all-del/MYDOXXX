@@ -160,12 +160,19 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
                   ),
                 ],
               ),
-              body: switch (_tab) {
-                1 => _rosterTab(team),
-                2 => _requestsTab(team, teamRequests),
-                3 => _teamTab(team),
-                _ => _homeTab(team, teamRequests),
-              },
+              // a readable column on tablets and web, full width on phones
+              body: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: switch (_tab) {
+                    1 => _rosterTab(team),
+                    2 => _requestsTab(team, teamRequests),
+                    3 => _teamTab(team),
+                    _ => _homeTab(team, teamRequests),
+                  },
+                ),
+              ),
               bottomNavigationBar: NavigationBar(
                 selectedIndex: _tab,
                 onDestinationSelected: (i) => setState(() => _tab = i),
@@ -283,6 +290,28 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
                   child: const Text('Open')),
             ]),
           ),
+        // my leave: date, shift, reason, status, who covers
+        ...() {
+          final leave = [
+            for (final r in requests)
+              if (r['requesterUid'] == _uid &&
+                  r['type'] != 'swap' &&
+                  r['status'] != 'withdrawn')
+                r
+          ];
+          if (leave.isEmpty) return const <Widget>[];
+          return <Widget>[
+            const _Head('My leave'),
+            for (final r in leave.take(5)) _requestCard(r),
+            if (leave.length > 5)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                    onPressed: () => setState(() => _tab = 2),
+                    child: const Text('See all in Requests')),
+              ),
+          ];
+        }(),
         _action(Icons.event_busy_outlined, 'Request leave',
             'Pick a future duty; a relief nurse can take it.', () {
           setState(() {
@@ -375,6 +404,10 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+       Center(
+        child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(children: [
        Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -412,13 +445,15 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
                     style: const TextStyle(fontSize: 11, color: CpColors.muted))),
         ]),
         const SizedBox(height: 6),
-        GridView.count(
-          crossAxisCount: 7,
+        GridView(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 7,
+            mainAxisExtent: 62,
+            crossAxisSpacing: 4,
+            mainAxisSpacing: 4,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          childAspectRatio: 0.7,
-          crossAxisSpacing: 4,
-          mainAxisSpacing: 4,
           children: [
             for (var i = 0; i < lead; i++) const SizedBox.shrink(),
             for (var d = 1; d <= daysInMonth; d++)
@@ -432,6 +467,9 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
        ),
         const SizedBox(height: 12),
         _dayDetail(team, roster, selected),
+        ]),
+        ),
+       ),
       ],
     );
   }
@@ -495,14 +533,66 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
     );
   }
 
-  Widget _legend(Map<String, dynamic> team) => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 4),
-        child: Text(
-          'M 8 am-3 pm    E 3 pm-10 pm\nN 10 pm-8 am the following day',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 11.5, color: CpColors.muted, height: 1.5),
-        ),
-      );
+  Widget _legend(Map<String, dynamic> team) {
+    final roster = _Duty.rosterOf(team);
+    final me = roster.members.contains(_uid) ? roster.letterOf(_uid) : '';
+    Widget row(String key, String text, {Color? color}) => Padding(
+          padding: const EdgeInsets.only(bottom: 3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(
+              width: 46,
+              child: Text(key,
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: color ?? CpColors.ink)),
+            ),
+            Expanded(
+                child: Text(text,
+                    style: const TextStyle(fontSize: 12, color: CpColors.muted))),
+          ]),
+        );
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('How to read a day',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        row('M', 'Morning shift · 8 am to 3 pm'),
+        row('E', 'Evening shift · 3 pm to 10 pm'),
+        row('N', 'Night shift · 10 pm to 8 am the next day'),
+        row('A B C', me.isEmpty
+            ? 'The team member on that shift (see My team)'
+            : 'The team member on that shift · you are $me (see My team)'),
+        const SizedBox(height: 2),
+        const Text('Example: "N  A" = Night shift, worked by A.',
+            style: TextStyle(fontSize: 11.5, color: CpColors.muted)),
+      ]),
+    );
+  }
+
+  /// Monday of this week + [w] weeks in the roster's rotation.
+  DateTime _weekStart(CareDutyRoster roster, int w) {
+    final now = CareDutyClock.today(IstClock.now());
+    final idx = roster.weekIndex(now) + w;
+    return roster.anchorMonday.add(Duration(days: 7 * idx));
+  }
+
+  /// "23–29 Nov" for that week (this week first).
+  String _weekLabel(CareDutyRoster roster, int w) {
+    const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final a = _weekStart(roster, w), b = a.add(const Duration(days: 6));
+    final label = a.month == b.month
+        ? '${a.day}–${b.day} ${m[b.month - 1]}'
+        : '${a.day} ${m[a.month - 1]}–${b.day} ${m[b.month - 1]}';
+    return w == 0 ? 'This week\n$label' : label;
+  }
 
   static String _clock(int hour) {
     final h = hour % 24;
@@ -583,8 +673,8 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: () => _leaveSheet(team, myNext),
-              icon: const Icon(Icons.tune_rounded, size: 18),
-              label: const Text('Adjust my duty'),
+              icon: const Icon(Icons.event_busy_rounded, size: 18),
+              label: const Text('Request leave'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _teal,
                 foregroundColor: Colors.white,
@@ -788,11 +878,11 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
               child: Text(
                   swap
                       ? (mineReq
-                          ? 'Swap with ${r['targetName'] ?? 'teammate'}'
-                          : '${r['requesterName']} wants to swap')
+                          ? 'Shift swap with ${r['targetName'] ?? 'teammate'}'
+                          : '${r['requesterName']} wants to swap shifts')
                       : (mineReq
                           ? 'Leave request'
-                          : 'Cover needed: ${r['requesterName']}'),
+                          : 'Leave needed: ${r['requesterName']}'),
                   style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
             CpTag(label, color),
@@ -801,7 +891,9 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
           if (slot != null)
             Text(
                 swap && target != null
-                    ? '${_dayText(slot.date)}: ${slot.shift.label} for ${target.shift.label}'
+                    ? (mineReq
+                        ? '${_dayText(slot.date)}: your ${slot.shift.label} shift for their ${target.shift.label} shift'
+                        : '${_dayText(slot.date)}: their ${slot.shift.label} shift for your ${target.shift.label} shift')
                     : '${_dayText(slot.date)} · ${slot.shift.label} ${slot.shift.timeText}',
                 style: const TextStyle(fontSize: 12.5, color: CpColors.muted)),
           Text((r['hospitalName'] ?? '').toString(),
@@ -946,41 +1038,37 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
             children: [
               TableRow(children: [
                 const _Cell('Duty', bold: true),
-                for (final w in ['Wk 1', 'Wk 2', 'Wk 3', 'Wk 4'])
-                  _Cell(w, bold: true),
+                for (var w = 0; w < 4; w++)
+                  _Cell(_weekLabel(roster, w), bold: true),
               ]),
               for (final s in DutyShift.values)
                 TableRow(children: [
                   _Cell('${s.label}\n${s.timeText.split(' (').first}'),
                   for (var w = 0; w < 4; w++)
-                    _Cell(CareDutyRoster.letters[(w + s._rotationOffset) % 3],
-                        color: nurseDutyColor(
-                            CareDutyRoster.letters[(w + s._rotationOffset) % 3])),
+                    Builder(builder: (_) {
+                      final letter = roster.letterOf(roster.plannedFor(
+                          DutySlot(_weekStart(roster, w), s)));
+                      return _Cell(letter, color: nurseDutyColor(letter));
+                    }),
                 ]),
             ],
           ),
         ),
         const SizedBox(height: 14),
         ],
-        const _Head('Rules'),
+        const _Head('Shift Rules'),
         const Text(
-            '• The shift stays the same through a 7-day week from the start date, then rotates: Morning, then Night, then Evening.\n'
-            '• A request does not remove you from the roster. The duty changes only after a valid acceptance.\n'
-            '• The last night of a week cannot be followed by the morning of the next week (the evening is allowed).\n'
-            '• You cannot hold overlapping duties, or three duties in a row without a break.',
+            '• Each shift is assigned for 7 consecutive days.\n'
+            '• Shifts rotate in this order: Morning → Night → Evening.\n'
+            '• Your shift will change only when your shift-change request is accepted.\n'
+            '• After a Night shift in the last week, you cannot be assigned the Morning shift in the next week. The Evening shift is allowed.\n'
+            '• You cannot have overlapping shifts or work three shifts consecutively without a break.',
             style: TextStyle(height: 1.5, color: CpColors.ink)),
       ],
     );
   }
 }
 
-extension on DutyShift {
-  int get _rotationOffset => switch (this) {
-        DutyShift.morning => 0,
-        DutyShift.evening => 1,
-        DutyShift.night => 2,
-      };
-}
 
 class _Head extends StatelessWidget {
   final String text;

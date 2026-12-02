@@ -46,6 +46,23 @@ class CareEarnings {
     return sum;
   }
 
+  /// Still to be earned on [dateKey]: duties that are booked or in progress
+  /// (not completed, not cancelled, not absent). They count once the physician
+  /// checks out.
+  static int expectedOn(
+      Iterable<Map<String, dynamic>> duties, String field, String dateKey) {
+    var sum = 0;
+    for (final d in duties) {
+      if ((d['date'] ?? '').toString() != dateKey) continue;
+      final status = (d['status'] ?? 'scheduled').toString();
+      if (status == 'completed' || status == 'cancelled' || status == 'absent') {
+        continue;
+      }
+      sum += amount(d, field);
+    }
+    return sum;
+  }
+
   static int today(Iterable<Map<String, dynamic>> duties, String field, DateTime now) =>
       total(duties, field, dayKey(now));
 

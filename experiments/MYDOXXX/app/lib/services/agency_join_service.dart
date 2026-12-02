@@ -140,6 +140,16 @@ class AgencyJoinService {
         ..sort((a, b) =>
             _str(b['requestedAt']).compareTo(_str(a['requestedAt']))));
 
+  /// Requests [agencyId] approved (history), newest decision first.
+  static Stream<List<Map<String, dynamic>>> approvedStream(String agencyId) => _db
+      .collection(col)
+      .where('agencyId', isEqualTo: agencyId)
+      .where('status', isEqualTo: approved)
+      .snapshots()
+      .map((s) => [for (final d in s.docs) {...d.data(), 'id': d.id}]
+        ..sort((a, b) =>
+            _str(b['approvedAt']).compareTo(_str(a['approvedAt']))));
+
   /// The agency takes the freelancer on: they become its member.
   static Future<void> approve(Map<String, dynamic> rec) async {
     final uid = _str(rec['userUid']);

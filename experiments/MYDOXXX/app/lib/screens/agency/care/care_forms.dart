@@ -1,5 +1,4 @@
-import '../../../services/app_database.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:async';
 import '../../../widgets/delete_account_button.dart';
 import '../../../utils/form_utils.dart';
 import '../../../utils/safe_cast.dart';
@@ -7,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../services/care_agency_service.dart';
+import '../../../services/care_physician_service.dart';
+import '../../../services/care_duty_service.dart';
 import '../../../services/pricing_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/error_messages.dart';
@@ -48,128 +49,75 @@ String _hmOf(TimeOfDay t) =>
 
 // =========================================================== agency settings
 
-/// Agency name, city and the money split (must add up to 100%).
+/// Partner details and the money split, view only: the MyDox admin sets
+/// them (from the partner agreement). The partner can delete its account.
 Future<void> showAgencySettingsDialog(
     BuildContext context, Map<String, dynamic> agency) async {
-  final formKey = GlobalKey<FormState>();
-  final name = TextEditingController(text: (agency['name'] ?? '').toString());
-  final city = TextEditingController(text: (agency['city'] ?? '').toString());
-  final phone = TextEditingController(text: (agency['phone'] ?? '').toString());
-  final doctor = TextEditingController(
-      text: (toNum(agency['splitDoctorPct']) ?? 80).toString());
-  final agencyPct = TextEditingController(
-      text: (toNum(agency['splitAgencyPct']) ?? 15).toString());
-  final app = TextEditingController(
-      text: (toNum(agency['splitAppPct']) ?? 5).toString());
-
-  String? pct(String? v) {
-    final n = num.tryParse((v ?? '').trim());
-    return n == null || n < 0 || n > 100 ? '0–100' : null;
+  String text(Object? v) {
+    final t = (v ?? '').toString().trim();
+    return t.isEmpty ? '—' : t;
   }
 
+  Widget row(String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(
+            width: 120,
+            child: Text(label,
+                style: const TextStyle(fontSize: 13, color: _muted)),
+          ),
+          Expanded(
+            child: Text(value,
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      );
+
+  final areas = [
+    for (final a in (agency['areas'] as List? ?? const [])) a.toString()
+  ];
   await showDialog(
     context: context,
     builder: (ctx) => AppAlertDialog(
       title: const Text('Partner settings'),
       content: SizedBox(
         width: Responsive.dialogWidth(context),
-        child: Form(
-          autovalidateMode: AutovalidateMode.onUserInteraction,
-          key: formKey,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              TextFormField(
-                  controller: name,
-                  validator: (v) => Validators.orgName(v, label: 'partner name'),
-                  decoration: _dec('Partner name')),
-              const SizedBox(height: 10),
-              TextFormField(
-                  controller: city,
-                  validator: Validators.city,
-                  decoration: _dec('City')),
-              const SizedBox(height: 10),
-              TextFormField(
-                  controller: phone,
-                  // the login number: only the admin changes it
-                  enabled: false,
-                  decoration: _dec('Mobile number (set by admin)')),
-              const SizedBox(height: 16),
-              const Text('MONEY SPLIT OF EACH DUTY (%)',
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: _muted)),
-              const SizedBox(height: 8),
-              Row(children: [
-                Expanded(
-                    child: TextFormField(
-                        controller: doctor,
-                        validator: pct,
-                        keyboardType: TextInputType.number,
-                        decoration: _dec('Doctor'))),
-                const SizedBox(width: 8),
-                Expanded(
-                    child: TextFormField(
-                        controller: agencyPct,
-                        validator: pct,
-                        keyboardType: TextInputType.number,
-                        decoration: _dec('Profit'))),
-                const SizedBox(width: 8),
-                Expanded(
-                    child: TextFormField(
-                        controller: app,
-                        validator: pct,
-                        keyboardType: TextInputType.number,
-                        decoration: _dec('App'))),
-              ]),
-              const SizedBox(height: 6),
-              const Text(
-                  'Use the percentages from your partner agreement. New duties use the new split.',
-                  style: TextStyle(fontSize: 11, color: _muted)),
-              const SizedBox(height: 8),
-              const DeleteAccountButton(),
-            ],
-          ),
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            row('Partner name', text(agency['name'])),
+            row('Login email', text(agency['email'])),
+            row('Mobile number', text(agency['phone'] ?? agency['mobileNumber'])),
+            if ((agency['city'] ?? '').toString().isNotEmpty)
+              row('City', text(agency['city'])),
+            if (areas.isNotEmpty) row('Areas', areas.join(', ')),
+            const Divider(height: 22),
+            const Text('MONEY SPLIT OF EACH DUTY',
+                style: TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.bold, color: _muted)),
+            row('Doctor', '${toNum(agency['splitDoctorPct']) ?? 80}%'),
+            row('Profit (you)', '${toNum(agency['splitAgencyPct']) ?? 15}%'),
+            row('App (MyDox)', '${toNum(agency['splitAppPct']) ?? 5}%'),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primaryTint,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Text(
+                  'These details are set by the MyDox admin from your partner agreement. To change them, contact the admin.',
+                  style: TextStyle(fontSize: 12, height: 1.4)),
+            ),
+            const SizedBox(height: 12),
+            const DeleteAccountButton(),
+          ],
         ),
       ),
       actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
         ElevatedButton(
-          onPressed: () async {
-            if (!FormUtils.validate(formKey)) return;
-            final d = num.parse(doctor.text),
-                a = num.parse(agencyPct.text),
-                p = num.parse(app.text);
-            if (d + a + p != 100) {
-              _snack(ctx, 'Doctor + Profit + App must add up to 100%.',
-                  error: true);
-              return;
-            }
-            try {
-              await AppDatabase.instance
-                  .collection('agencies')
-                  .doc(agency['id'].toString())
-                  .set({
-                'name': name.text.trim(),
-                'organisation': name.text.trim(),
-                'city': city.text.trim(),
-                'splitDoctorPct': d,
-                'splitAgencyPct': a,
-                'splitAppPct': p,
-                'updatedAt': IstClock.now().toIso8601String(),
-              }, SetOptions(merge: true));
-              if (ctx.mounted) Navigator.pop(ctx);
-            } catch (e) {
-              if (ctx.mounted) {
-                _snack(ctx, ErrorMessages.of(e, action: 'save the settings'),
-                    error: true);
-              }
-            }
-          },
-          child: const Text('Save'),
-        ),
+            onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
       ],
     ),
   );
@@ -625,22 +573,55 @@ class _AgencyHospitalsScreenState extends State<AgencyHospitalsScreen> {
       appBar: AppBar(title: const Text('Hospitals')),
       body: StreamBuilder<List<Map<String, dynamic>>>(
         stream: _hospitals,
-        builder: (context, snap) {
+        builder: (context, snap) => StreamBuilder<List<Map<String, dynamic>>>(
+          stream: _worked,
+          builder: (context, workSnap) {
           if (snap.hasError) {
             return LoadErrorView(error: snap.error, what: 'hospitals');
           }
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          if (snap.data!.isEmpty) {
+          // hospitals typed in by the agency, then the ones its care physicians
+          // work at (shifts and full-time teams), each name once
+          final manual = snap.data!;
+          final names = {
+            for (final h in manual) (h['name'] ?? '').toString().toLowerCase()
+          };
+          final worked = [
+            for (final h in workSnap.data ?? const <Map<String, dynamic>>[])
+              if (!names.contains((h['name'] ?? '').toString().toLowerCase())) h
+          ];
+          if (manual.isEmpty && worked.isEmpty) {
             return const Center(
-                child: Text('No hospitals yet.',
-                    style: TextStyle(color: _muted)));
+                child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                  'No hospitals yet. Hospitals appear here once your care physicians take a shift or are placed in a full-time team there.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: _muted)),
+            ));
           }
           return ListView(
             padding: pagePadding(context, top: 12, bottom: 96),
             children: [
-              for (final h in snap.data!)
+              for (final h in worked)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.local_hospital_outlined,
+                        color: AppTheme.primaryTeal),
+                    title: Text((h['name'] ?? '').toString(),
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text([
+                      if ((h['area'] ?? '').toString().isNotEmpty) h['area'],
+                      if ((h['shifts'] as int) > 0)
+                        '${h['shifts']} shift${h['shifts'] == 1 ? '' : 's'}',
+                      if ((h['teams'] as int) > 0)
+                        '${h['teams']} full-time team${h['teams'] == 1 ? '' : 's'}',
+                    ].join(' · ')),
+                  ),
+                ),
+              for (final h in manual)
                 Card(
                   child: ListTile(
                     onTap: () => _edit(h),
@@ -661,9 +642,59 @@ class _AgencyHospitalsScreenState extends State<AgencyHospitalsScreen> {
             ],
           );
         },
+        ),
       ),
     );
   }
+
+  /// Hospitals the agency's people work at: from its shifts and teams.
+  late final Stream<List<Map<String, dynamic>>> _worked = () {
+    // tests give their own hospitals and no Firebase
+    if (widget.testHospitals != null) {
+      return Stream.value(const <Map<String, dynamic>>[]);
+    }
+    final id = widget.agency['id'].toString();
+    final controller = StreamController<List<Map<String, dynamic>>>();
+    List<Map<String, dynamic>> shifts = const [], teams = const [];
+    void emit() {
+      final by = <String, Map<String, dynamic>>{};
+      for (final s in shifts) {
+        if (s['status'] == 'cancelled') continue;
+        final name = (s['hospitalName'] ?? '').toString();
+        if (name.isEmpty) continue;
+        final h = by.putIfAbsent(name.toLowerCase(),
+            () => {'name': name, 'area': s['area'] ?? '', 'shifts': 0, 'teams': 0});
+        h['shifts'] = (h['shifts'] as int) + 1;
+      }
+      for (final t in teams) {
+        final name = (t['hospitalName'] ?? '').toString();
+        if (name.isEmpty) continue;
+        final h = by.putIfAbsent(name.toLowerCase(),
+            () => {'name': name, 'area': t['area'] ?? '', 'shifts': 0, 'teams': 0});
+        h['teams'] = (h['teams'] as int) + 1;
+      }
+      controller.add(by.values.toList()
+        ..sort((a, b) => a['name'].toString().compareTo(b['name'].toString())));
+    }
+
+    final subs = <StreamSubscription>[];
+    controller.onListen = () {
+      subs.add(CarePhysicianService.agencyShiftsStream(id).listen((l) {
+        shifts = l;
+        emit();
+      }, onError: (_) {}));
+      subs.add(CareDutyService.teamsOfAgency(id).listen((l) {
+        teams = l;
+        emit();
+      }, onError: (_) {}));
+    };
+    controller.onCancel = () {
+      for (final x in subs) {
+        x.cancel();
+      }
+    };
+    return controller.stream;
+  }();
 }
 
 // ============================================================ duty form

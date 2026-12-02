@@ -3,13 +3,15 @@ import '../../../utils/safe_cast.dart';
 
 import 'package:flutter/material.dart';
 
+import '../../../services/nurse_agency_attendance.dart';
 import '../../../services/auth_service.dart';
 import '../../../services/care_agency_service.dart';
+import '../../../services/agency_join_service.dart';
+import '../../../services/nurse_duty_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/error_messages.dart';
 import '../../../utils/stream_cache.dart';
 import '../../auth/login_screen.dart';
-import '../../shifts/nurse_shift_board_screen.dart';
 import 'nurse_bookings_calendar_screen.dart';
 import 'nurse_agency_duties_screen.dart';
 import '../care/earnings_screen.dart';
@@ -43,10 +45,31 @@ class _AgencyControlRoomScreenState extends State<NurseAgencyControlRoomScreen> 
   Timer? _tick;
   String _period = 'today';
   String _filter = 'all';
+  // waiting for the agency: leave requests and join requests
+  int _pendingLeave = 0;
+  int _pendingJoins = 0;
+  List<Map<String, dynamic>> _leaveRequests = const [];
+  List<Map<String, dynamic>> _teams = const [];
+  StreamSubscription<List<Map<String, dynamic>>>? _leaveSub, _joinSub, _teamSub;
 
   @override
   void initState() {
     super.initState();
+    _leaveSub = NurseDutyService.leaveRequestsOfAgency(widget.agencyId).listen((l) {
+      if (mounted) {
+        setState(() {
+          _leaveRequests = l;
+          _pendingLeave =
+              l.where((r) => r['status'] == 'awaiting_agency').length;
+        });
+      }
+    }, onError: (_) {});
+    _teamSub = NurseDutyService.teamsOfAgency(widget.agencyId).listen((l) {
+      if (mounted) setState(() => _teams = l);
+    }, onError: (_) {});
+    _joinSub = AgencyJoinService.pendingStream(widget.agencyId).listen((l) {
+      if (mounted) setState(() => _pendingJoins = l.length);
+    }, onError: (_) {});
     // Late / absent depend on the clock: refresh every minute
     _tick = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
@@ -56,6 +79,9 @@ class _AgencyControlRoomScreenState extends State<NurseAgencyControlRoomScreen> 
   @override
   void dispose() {
     _tick?.cancel();
+    _leaveSub?.cancel();
+    _joinSub?.cancel();
+    _teamSub?.cancel();
     super.dispose();
   }
 
@@ -218,6 +244,10 @@ class _AgencyControlRoomScreenState extends State<NurseAgencyControlRoomScreen> 
                   onHospitals: () =>
                       _open(NurseAgencyHospitalsScreen(agency: agency)),
                   onPayouts: () => _open(NurseAgencyPayoutsScreen(agency: agency)),
+                  teams: _teams,
+                  leaveRequests: _leaveRequests,
+                  pendingLeave: _pendingLeave,
+                  pendingJoins: _pendingJoins,
                   onJoinRequests: () => _open(
                       AgencyJoinRequestsScreen(agencyId: widget.agencyId)),
                   onBookings: () => _open(
@@ -232,24 +262,6 @@ class _AgencyControlRoomScreenState extends State<NurseAgencyControlRoomScreen> 
                       AgencyEarningsScreen(agencyId: widget.agencyId)),
                   onRequests: () => _open(NurseHospitalRequestsScreen(
                       agency: {...agency, 'id': widget.agencyId})),
-                  // open shifts / jobs for any nurse in the area;
-                  // a claimed shift becomes a duty here
-                  onShiftBoard: () => _open(NurseShiftBoardScreen(
-                    postedBy: 'agency',
-                    posterId: widget.agencyId,
-                    posterName: (agency['name'] ?? 'Partner').toString(),
-                    agencyId: widget.agencyId,
-                    hospitals:
-                        CareAgencyService.hospitalsStream(widget.agencyId)
-                            .map((list) => [
-                                  for (final h in list)
-                                    (
-                                      id: h['id'].toString(),
-                                      name: (h['name'] ?? '').toString(),
-                                      area: (h['area'] ?? '').toString(),
-                                    )
-                                ]),
-                  )),
                   onDuty: (d, state) => _dutyActions(agency, d, state),
                 );
               },
@@ -277,6 +289,11 @@ class NurseControlRoomView extends StatelessWidget {
   final VoidCallback onHospitals;
   final VoidCallback onPayouts;
   final VoidCallback? onShiftBoard;
+
+  /// The agency's active full-time teams and the leave requests that went to
+  /// it: who is placed and who is on leave today.
+  final List<Map<String, dynamic>> teams;
+  final List<Map<String, dynamic>> leaveRequests;
   final VoidCallback? onRequests;
   final VoidCallback? onDuties;
   final VoidCallback? onLeave;
@@ -288,6 +305,10 @@ class NurseControlRoomView extends StatelessWidget {
 
   /// Freelancers asking to join the agency (approve / reject).
   final VoidCallback? onJoinRequests;
+
+  /// How many leave / join requests wait for the agency (shown on the links).
+  final int pendingLeave;
+  final int pendingJoins;
 
   final void Function(Map<String, dynamic> duty, String state) onDuty;
 
@@ -306,6 +327,8 @@ class NurseControlRoomView extends StatelessWidget {
     required this.onHospitals,
     required this.onPayouts,
     this.onShiftBoard,
+    this.teams = const [],
+    this.leaveRequests = const [],
     this.onRequests,
     this.onDuties,
     this.onLeave,
@@ -313,6 +336,8 @@ class NurseControlRoomView extends StatelessWidget {
     this.onEarnings,
     this.onBookings,
     this.onJoinRequests,
+    this.pendingLeave = 0,
+    this.pendingJoins = 0,
     required this.onDuty,
   });
 
@@ -322,6 +347,12 @@ class NurseControlRoomView extends StatelessWidget {
         doctors: doctors, periodDuties: duties, now: now);
     final todayKey = CareAgencyService.dateKey(now);
     final todayDuties = duties.where((d) => d['date'] == todayKey).toList();
+    final att = NurseAgencyAttendance.build(
+        doctors: doctors,
+        todayDuties: todayDuties,
+        teams: teams,
+        leaveRequests: leaveRequests,
+        now: now);
     final p = periodLabels[period]!.toUpperCase();
     final doctorPct = toNum(agency['splitDoctorPct']) ?? 80;
     final agencyPct = toNum(agency['splitAgencyPct']) ?? 15;
@@ -346,11 +377,12 @@ class NurseControlRoomView extends StatelessWidget {
               const SizedBox(height: 10),
               QuickLinks(links: [
                 if (onJoinRequests != null)
-                  (Icons.person_add_alt_1_rounded, 'Join requests', onJoinRequests!),
+                  (Icons.person_add_alt_1_rounded,
+                      pendingJoins > 0 ? 'Join requests ($pendingJoins)' : 'Join requests',
+                      onJoinRequests!),
                 (Icons.groups_rounded, 'Nurses', onDoctors),
                 if (onInvite != null)
                   (Icons.person_add_alt_1_rounded, 'Invite staff', onInvite!),
-                (Icons.local_hospital_outlined, 'Hospitals', onHospitals),
                 if (onBookings != null)
                   (Icons.calendar_month_rounded, 'Bookings & Calendar', onBookings!),
                 (Icons.payments_outlined, 'Payouts', onPayouts),
@@ -363,73 +395,66 @@ class NurseControlRoomView extends StatelessWidget {
                     onDuties!
                   ),
                 if (onLeaveRequests != null)
-                  (Icons.pending_actions_rounded, 'Leave requests', onLeaveRequests!),
+                  (Icons.pending_actions_rounded,
+                      pendingLeave > 0 ? 'Leave requests ($pendingLeave)' : 'Leave requests',
+                      onLeaveRequests!),
                 if (onLeave != null)
-                  (Icons.event_busy_rounded, 'Nurses on leave', onLeave!),
+                  (Icons.event_busy_rounded,
+                      att.onLeave > 0
+                          ? 'Nurses on leave (${att.onLeave} today)'
+                          : 'Nurses on leave',
+                      onLeave!),
                 if (onRequests != null)
                   (
                     Icons.local_hospital_rounded,
                     'Hospital requests',
                     onRequests!
                   ),
-                if (onShiftBoard != null)
-                  (
-                    Icons.work_outline_rounded,
-                    'Open shifts & jobs',
-                    onShiftBoard!
-                  ),
               ]),
-              const SectionTitle('1 · DOCTOR POOL'),
+              const SectionTitle('1 · NURSE POOL'),
               StatGrid(cards: [
                 StatCard(
-                    label: 'TOTAL CARE PHYSICIANS',
+                    label: 'TOTAL NURSES',
                     value: '${s.totalDoctors}',
                     color: ControlRoomColors.ink),
                 StatCard(
                     label: 'PERMANENT / FULL-TIME PLACED',
-                    value: '${s.permanentPlaced}',
+                    value: '${att.fullTimePlaced + s.permanentPlaced}',
                     color: ControlRoomColors.indigo,
                     hint: 'Working at hospitals via partner'),
                 StatCard(
                     label: 'LOCUM SENT $p',
-                    value: '${s.locumSent}',
+                    value: '${s.locumSent + s.emergencyLocum}',
                     color: ControlRoomColors.blue,
-                    hint: 'Ward / ICU / night cover'),
-                StatCard(
-                    label: 'EMERGENCY LOCUM $p',
-                    value: '${s.emergencyLocum}',
-                    color: ControlRoomColors.red,
-                    hint: 'Urgent call-outs'),
+                    hint: 'Ward / ICU / casualty cover'),
               ]),
               const SectionTitle("2 · TODAY'S ATTENDANCE"),
               StatGrid(minCardWidth: 150, cards: [
                 StatCard(
                     label: 'ON DUTY NOW',
-                    value: '${s.onDutyNow}',
-                    color: ControlRoomColors.green),
+                    value: '${att.onDuty}',
+                    color: ControlRoomColors.green,
+                    hint: 'At their hospital now'),
                 StatCard(
                     label: 'LATE',
-                    value: '${s.late}',
+                    value: '${att.late}',
                     color: ControlRoomColors.orange,
-                    hint: 'Not checked in by start'),
+                    hint: 'No check-in 45 min after start'),
                 StatCard(
-                    label: 'ABSENT',
-                    value: '${s.absent}',
+                    label: 'ABSENT (ON LEAVE)',
+                    value: '${att.absent}',
                     color: ControlRoomColors.red,
-                    hint: 'No-show / informed'),
+                    hint: 'On approved leave today'),
                 StatCard(
                     label: 'COMPLETED',
-                    value: '${s.completed}',
-                    color: ControlRoomColors.green),
+                    value: '${att.completed}',
+                    color: ControlRoomColors.green,
+                    hint: 'Finished their duty today'),
                 StatCard(
                     label: 'NO JOB TODAY',
-                    value: '${s.noJobToday}',
+                    value: '${att.noJob}',
                     color: ControlRoomColors.muted,
-                    hint: 'Not placed anywhere'),
-                StatCard(
-                    label: 'ON LEAVE',
-                    value: '${s.onLeave}',
-                    color: ControlRoomColors.ink),
+                    hint: 'Available, not placed'),
               ]),
               SectionTitle('3 · REVENUE ($p)'),
               StatGrid(cards: [
@@ -439,7 +464,7 @@ class NurseControlRoomView extends StatelessWidget {
                     color: ControlRoomColors.ink,
                     hint: '100%'),
                 StatCard(
-                    label: 'DOCTOR PAYOUTS',
+                    label: 'NURSE PAYOUTS',
                     value: formatInr(s.doctorPayouts),
                     color: ControlRoomColors.green,
                     hint:
@@ -460,16 +485,17 @@ class NurseControlRoomView extends StatelessWidget {
                 filters: const {
                   'all': 'All',
                   'on_duty': 'On duty',
+                  'scheduled': 'Scheduled',
+                  'completed': 'Completed',
                   'late': 'Late',
                   'absent': 'Absent',
                   'no_job': 'No job',
-                  'emergency': 'Emergency',
                 },
                 selected: filter,
                 onSelected: onFilter,
               ),
               const SizedBox(height: 8),
-              _dutyList(todayDuties, todayKey),
+              _dutyList(att),
             ],
           ),
         ),
@@ -477,70 +503,24 @@ class NurseControlRoomView extends StatelessWidget {
     );
   }
 
-  Widget _dutyList(List<Map<String, dynamic>> today, String todayKey) {
-    // Problems first (absent, late, emergency), then on duty, scheduled and
-    // completed; same state by shift start
-    int rank(Map<String, dynamic> d) {
-      final state = CareAgencyService.dutyState(d, now);
-      if (state == 'absent') return 0;
-      if (state == 'late') return 1;
-      if (d['type'] == 'emergency') return 2;
-      return switch (state) { 'on_duty' => 3, 'scheduled' => 4, _ => 5 };
-    }
-
-    final live = today.where((d) => d['status'] != 'cancelled').toList()
-      ..sort((a, b) {
-        final r = rank(a).compareTo(rank(b));
-        if (r != 0) return r;
-        return (CareAgencyService.asTime(a['shiftStart']) ?? now)
-            .compareTo(CareAgencyService.asTime(b['shiftStart']) ?? now);
-      });
-
-    // "No job": active, no duty today, not permanent, not on leave
-    final busy = {for (final d in live) d['doctorId']};
-    final noJob = doctors
-        .where((d) =>
-            d['active'] != false &&
-            !busy.contains(d['id']) &&
-            d['placementType'] != 'permanent' &&
-            !CareAgencyService.isOnLeave(d, todayKey))
-        .toList();
-
+  Widget _dutyList(NurseAgencyAttendance att) {
     final rows = <Widget>[];
-    if (filter != 'no_job') {
-      for (final d in live) {
-        final state = CareAgencyService.dutyState(d, now);
-        final lateBy = CareAgencyService.lateMinutes(d, now);
-        final match = switch (filter) {
-          'on_duty' => state == 'on_duty',
-          'late' => state == 'late' || lateBy > 0,
-          'absent' => state == 'absent',
-          'emergency' => d['type'] == 'emergency',
-          _ => true,
-        };
-        if (match) rows.add(_dutyRow(d, state, lateBy));
-      }
-    }
-    if (filter == 'all' || filter == 'no_job') {
-      for (final doc in noJob) {
-        rows.add(ListRow(
-          badge: const StatusBadge('No job', ControlRoomColors.muted),
-          title: (doc['name'] ?? 'Nurse').toString(),
-          lines: ['${doc['qualification'] ?? ''} · Available'],
-          cells: [
-            (doc['name'] ?? 'Nurse').toString(),
-            '—',
-            'Available',
-            '—',
-            '—'
-          ],
-        ));
-      }
+    for (final r in att.rows) {
+      final match = switch (filter) {
+        'on_duty' => r.state == 'on_duty',
+        'scheduled' => r.state == 'scheduled',
+        'completed' => r.state == 'completed',
+        'late' => r.state == 'late' || (r.state == 'on_duty' && r.lateBy > 0),
+        'absent' => r.state == 'absent',
+        'no_job' => r.state == 'no_job',
+        _ => true,
+      };
+      if (match) rows.add(_row(r));
     }
     return ListPanel(
       rows: rows,
       columns: const [
-        ('CARE PHYSICIAN', 3),
+        ('NURSE', 3),
         ('HOSPITAL', 3),
         ('JOB TYPE', 2),
         ('SHIFT', 2),
@@ -548,50 +528,55 @@ class NurseControlRoomView extends StatelessWidget {
       ],
       trailingHeading: 'DAY PAY',
       initialRows: 10, // first 10, then "View all"
-      emptyText: live.isEmpty && doctors.isEmpty
-          ? 'No duties yet. Bookings from hospitals and the shift board show here.'
-          : 'Nothing to show for this filter.',
+      emptyText: att.rows.isEmpty
+          ? 'No nurses yet. Add nurses, or approve join requests.'
+          : 'Nobody for this filter today.',
     );
   }
 
-  Widget _dutyRow(Map<String, dynamic> d, String state, int lateBy) {
-    final emergency = d['type'] == 'emergency';
-    final badge = switch (state) {
-      'absent' => const StatusBadge('Absent', ControlRoomColors.red),
+  Widget _row(NurseAttendanceRow r) {
+    final badge = switch (r.state) {
+      'absent' => const StatusBadge('Absent · on leave', ControlRoomColors.red),
       'completed' => const StatusBadge('Completed', ControlRoomColors.green),
-      'late' => StatusBadge('Late ${lateBy}m', ControlRoomColors.orange),
-      'on_duty' => emergency
-          ? const StatusBadge('Emergency', ControlRoomColors.red)
-          : StatusBadge(lateBy > 0 ? 'On duty · late ${lateBy}m' : 'On duty',
-              ControlRoomColors.green),
-      _ => emergency
-          ? const StatusBadge('Emergency', ControlRoomColors.red)
-          : const StatusBadge('Scheduled', ControlRoomColors.muted),
+      'late' => StatusBadge('Late ${r.lateBy}m', ControlRoomColors.orange),
+      'on_duty' => StatusBadge(
+          r.lateBy > 0 ? 'On duty · late ${r.lateBy}m' : 'On duty',
+          r.lateBy > 0 ? ControlRoomColors.orange : ControlRoomColors.green),
+      'no_job' => const StatusBadge('No job', ControlRoomColors.muted),
+      _ => const StatusBadge('Scheduled', ControlRoomColors.muted),
     };
-    final start = CareAgencyService.asTime(d['shiftStart']);
-    final end = CareAgencyService.asTime(d['shiftEnd']);
-    final checkIn = CareAgencyService.asTime(d['checkInAt']);
-    final type = CareAgencyService.typeLabels[d['type']] ?? d['type'] ?? '';
-    final unit = CareAgencyService.unitLabels[d['unit']] ?? '';
-
+    final shift = r.start == null
+        ? '—'
+        : '${hhmm(r.start)}–${hhmm(r.end)}';
+    final hospital = r.hospital.isEmpty ? '—' : r.hospital;
+    final lines = switch (r.state) {
+      'no_job' => ['${r.jobType} · not placed today'],
+      'absent' => [
+          r.hospital.isEmpty ? 'On leave today' : 'On leave · $hospital'
+        ],
+      _ => [
+          '$hospital · ${r.jobType}',
+          'Shift $shift · Check-in ${r.checkIn == null ? '—' : hhmm(r.checkIn)}',
+        ],
+    };
+    final duty = r.duty;
     return ListRow(
       badge: badge,
-      title: (d['doctorName'] ?? 'Nurse').toString(),
-      lines: [
-        '${d['hospitalName'] ?? ''} · $type${emergency || unit.isEmpty ? '' : ' · $unit'}',
-        'Shift ${hhmm(start)}–${hhmm(end)} · Check-in ${hhmm(checkIn)}',
-      ],
+      title: r.name,
+      lines: lines,
       cells: [
-        (d['doctorName'] ?? 'Nurse').toString(),
-        (d['hospitalName'] ?? '').toString(),
-        '$type${emergency || unit.isEmpty ? '' : ' · $unit'}',
-        '${hhmm(start)}–${hhmm(end)}',
-        hhmm(checkIn),
+        r.name,
+        hospital,
+        r.jobType,
+        shift,
+        r.checkIn == null ? '—' : hhmm(r.checkIn),
       ],
-      trailing: Text(formatInr(toNum(d['hospitalRate']) ?? 0),
-          style: const TextStyle(
-              fontWeight: FontWeight.bold, color: ControlRoomColors.ink)),
-      onTap: () => onDuty(d, state),
+      trailing: r.pay > 0
+          ? Text(formatInr(r.pay),
+              style: const TextStyle(
+                  fontWeight: FontWeight.bold, color: ControlRoomColors.ink))
+          : null,
+      onTap: duty == null ? null : () => onDuty(duty, r.state),
     );
   }
 }

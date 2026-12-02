@@ -73,11 +73,41 @@ class _AgencyJoinRequestsScreenState extends State<AgencyJoinRequestsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.page,
-      appBar: AppBar(title: const Text('Join requests')),
-      body: StreamBuilder<List<Map<String, dynamic>>>(
-        stream: _requests,
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: AppColors.page,
+        appBar: AppBar(
+          title: const Text('Join requests'),
+          bottom: const TabBar(tabs: [
+            Tab(text: 'Pending requests'),
+            Tab(text: 'Approved requests'),
+          ]),
+        ),
+        body: TabBarView(children: [
+          _list(_requests,
+              note:
+                  'Freelancers who asked to join your agency. Once you approve, '
+                  'they are your members and can apply for full-time jobs through you.',
+              empty: 'No pending requests.'),
+          _list(_approved,
+              note: 'Requests you approved: these people are your members.',
+              empty: 'No approved requests yet.',
+              history: true),
+        ]),
+      ),
+    );
+  }
+
+  late final Stream<List<Map<String, dynamic>>> _approved =
+      AgencyJoinService.approvedStream(widget.agencyId);
+
+  Widget _list(Stream<List<Map<String, dynamic>>> stream,
+          {required String note,
+          required String empty,
+          bool history = false}) =>
+      StreamBuilder<List<Map<String, dynamic>>>(
+        stream: stream,
         builder: (context, snap) {
           if (snap.hasError) {
             return LoadErrorView(error: snap.error, what: 'join requests');
@@ -87,39 +117,39 @@ class _AgencyJoinRequestsScreenState extends State<AgencyJoinRequestsScreen> {
           }
           final list = snap.data!;
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
-              const Text(
-                'Freelancers who asked to join your agency. Once you approve, '
-                'they are your members and can apply for full-time jobs through you.',
-                style: TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
-              ),
+              Text(note,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppTheme.textMuted)),
               const SizedBox(height: 12),
               if (list.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 48),
+                Padding(
+                  padding: const EdgeInsets.only(top: 48),
                   child: Center(
-                    child: Text('No join requests right now.',
-                        style: TextStyle(
+                    child: Text(empty,
+                        style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             color: AppTheme.darkNavy)),
                   ),
                 ),
-              for (final r in list) _card(r),
+              for (final r in list) _card(r, history: history),
             ],
           );
         },
-      ),
-    );
-  }
+      );
 
-  Widget _card(Map<String, dynamic> r) {
+  Widget _card(Map<String, dynamic> r, {bool history = false}) {
     final busy = _busy.contains(r['id'].toString());
+    final approvedOn = IstClock.tryParse((r['approvedAt'] ?? '').toString());
     final years = r['experienceYears'];
-    final list = (Object? v) => [for (final x in (v as List? ?? const [])) x.toString()];
+    final list =
+        (Object? v) => [for (final x in (v as List? ?? const [])) x.toString()];
     final rows = <(IconData, String)>[
-      (Icons.work_history_outlined,
-          '${years ?? 0} year${years == 1 ? '' : 's'} of experience'),
+      (
+        Icons.work_history_outlined,
+        '${years ?? 0} year${years == 1 ? '' : 's'} of experience'
+      ),
       if ((r['qualification'] ?? '').toString().isNotEmpty)
         (Icons.school_outlined, r['qualification'].toString()),
       if ((r['regNo'] ?? '').toString().isNotEmpty)
@@ -143,7 +173,8 @@ class _AgencyJoinRequestsScreenState extends State<AgencyJoinRequestsScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text((r['name'] ?? 'Unnamed').toString(),
                   style: const TextStyle(
                       fontSize: 16,
@@ -156,7 +187,8 @@ class _AgencyJoinRequestsScreenState extends State<AgencyJoinRequestsScreen> {
                     if (asked != null)
                       'asked ${asked.day}/${asked.month}/${asked.year}',
                   ].join(' · '),
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                  style:
+                      const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
             ]),
           ),
           Container(
@@ -191,27 +223,40 @@ class _AgencyJoinRequestsScreenState extends State<AgencyJoinRequestsScreen> {
             ]),
           ),
         const SizedBox(height: 10),
-        Row(children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: busy ? null : () => _decide(r, false),
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 44),
-                foregroundColor: AppColors.danger,
-                side: const BorderSide(color: AppColors.danger),
+        if (history)
+          Row(children: [
+            const Icon(Icons.check_circle_rounded,
+                size: 18, color: AppColors.successDark),
+            const SizedBox(width: 6),
+            Text(
+                approvedOn == null
+                    ? 'Approved'
+                    : 'Approved on ${approvedOn.day}/${approvedOn.month}/${approvedOn.year}',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w700, color: AppColors.successDark)),
+          ])
+        else
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: busy ? null : () => _decide(r, false),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  foregroundColor: AppColors.danger,
+                  side: const BorderSide(color: AppColors.danger),
+                ),
+                child: const Text('Reject'),
               ),
-              child: const Text('Reject'),
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: ElevatedButton(
-              onPressed: busy ? null : () => _decide(r, true),
-              style: ElevatedButton.styleFrom(minimumSize: const Size(0, 44)),
-              child: Text(busy ? 'Saving…' : 'Approve'),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ElevatedButton(
+                onPressed: busy ? null : () => _decide(r, true),
+                style: ElevatedButton.styleFrom(minimumSize: const Size(0, 44)),
+                child: Text(busy ? 'Saving…' : 'Approve'),
+              ),
             ),
-          ),
-        ]),
+          ]),
       ]),
     );
   }

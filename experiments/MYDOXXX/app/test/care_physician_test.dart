@@ -511,6 +511,56 @@ void main() {
     });
   }
 
+  testWidgets('Duty roster pill: only for a care physician in a full-time team',
+      (tester) async {
+    await pumpAt(tester, const Size(412, 900), CarePhysicianView(
+        me: me,
+        openShifts: const [],
+        myShifts: const [],
+        jobs: const [],
+        now: now,
+        tab: 'jobs',
+        shiftFilter: 'all',
+        jobFilter: 'all',
+        onTab: (_) {},
+        onShiftFilter: (_) {},
+        onJobFilter: (_) {},
+        onClaim: (_) {},
+        onCheckIn: (_) {},
+        onCheckOut: (_) {},
+        onJob: (_) {},
+        onEditProfile: () {},
+        onToggleAvailable: () {},
+        onLogout: () {},
+      ));
+    expect(find.text('Duty roster'), findsNothing);
+    await pumpAt(tester, const Size(412, 900), CarePhysicianView(
+        me: me,
+        openShifts: const [],
+        myShifts: const [],
+        jobs: const [],
+        now: now,
+        tab: 'roster',
+        shiftFilter: 'all',
+        jobFilter: 'all',
+        onTab: (_) {},
+        onShiftFilter: (_) {},
+        onJobFilter: (_) {},
+        onClaim: (_) {},
+        onCheckIn: (_) {},
+        onCheckOut: (_) {},
+        onJob: (_) {},
+        onEditProfile: () {},
+        onToggleAvailable: () {},
+        onLogout: () {},
+        rosterView: () => const Text('ROSTER BELOW'),
+      ));
+    expect(find.text('Duty roster'), findsOneWidget);
+    // the roster opens below the pills
+    expect(find.text('ROSTER BELOW'), findsOneWidget);
+    expect(find.textContaining('Applied'), findsOneWidget);
+  });
+
   testWidgets('empty profile shows the complete-profile banner',
       (tester) async {
     await pumpAt(

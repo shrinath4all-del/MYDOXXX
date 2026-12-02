@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'care_doctor_profile_screen.dart';
 import '../../../utils/safe_cast.dart';
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../models/care_duty_roster.dart';
 import '../../../services/care_duty_service.dart';
 import '../../../services/care_physician_service.dart';
+import '../../../services/care_agency_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../utils/error_messages.dart';
 import '../../../utils/responsive.dart';
@@ -29,6 +31,104 @@ class _HospitalRequestsScreenState extends State<HospitalRequestsScreen> {
   final StreamCache _streams = StreamCache();
   String _filter = 'team'; // team | open | mine | approval
 
+  // our members (uids) and the full-time teams they were placed in
+  Set<String> _members = {};
+  List<Map<String, dynamic>> _placedTeams = [];
+  StreamSubscription<List<Map<String, dynamic>>>? _memberSub, _teamSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _memberSub = CareAgencyService.doctorsStream(_agencyId).listen((list) {
+      if (!mounted) return;
+      setState(() => _members = {
+            for (final d in list)
+              if (d['active'] != false &&
+                  (d['userUid'] ?? '').toString().isNotEmpty)
+                d['userUid'].toString()
+          });
+    }, onError: (_) {});
+    _teamSub = _Cp.hospitalTeamRequestsStream().listen((list) {
+      if (!mounted) return;
+      setState(() => _placedTeams = list);
+    }, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _memberSub?.cancel();
+    _teamSub?.cancel();
+    super.dispose();
+  }
+
+  /// A request one of ours took (tagged with us, or claimed by a member).
+  bool _isOurs(Map<String, dynamic> r) =>
+      (r['claimedAgencyId'] ?? '').toString() == _agencyId ||
+      (_members.contains((r['claimedBy'] ?? '').toString()) &&
+          const {'claimed', 'pending_agency', 'on_duty', 'completed', 'absent'}
+              .contains(r['status']));
+
+  /// Full-time teams our members were placed in.
+  List<Map<String, dynamic>> get _ourTeams => [
+        for (final t in _placedTeams)
+          if (_Cp.listOf(t['allocatedUids']).any(_members.contains)) t
+      ];
+
+  Widget _ourTeamCard(Map<String, dynamic> t) {
+    final ours = [
+      for (var i = 0; i < _Cp.listOf(t['allocatedUids']).length; i++)
+        if (_members.contains(_Cp.listOf(t['allocatedUids'])[i]) &&
+            i < _Cp.listOf(t['allocatedNames']).length)
+          _Cp.listOf(t['allocatedNames'])[i]
+    ];
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text((t['hospitalName'] ?? 'Hospital').toString(),
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppColors.successDark.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Text('PLACED',
+                style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.successDark)),
+          ),
+        ]),
+        const SizedBox(height: 4),
+        Text(
+            [
+              t['rotation'] == true
+                  ? ((t['fixedShift'] ?? '').toString().isEmpty
+                      ? 'Full-time team · weekly rotation'
+                      : 'Full-time · ${t['fixedShift']} shift')
+                  : 'Team shift',
+              if ((t['anchor'] ?? t['date'] ?? '').toString().isNotEmpty)
+                'from ${t['anchor'] ?? t['date']}',
+              if ((t['area'] ?? '').toString().isNotEmpty) t['area'].toString(),
+            ].join(' · '),
+            style: const TextStyle(fontSize: 12.5, color: AppColors.muted)),
+        if (ours.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text('Ours: ${ours.join(', ')}',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        ],
+      ]),
+    );
+  }
+
   String get _agencyId => (widget.agency['id'] ?? widget.agency['uid'] ?? '').toString();
 
   /// Open requests in the agency's areas (no areas = any) and the requests
@@ -44,7 +144,7 @@ class _HospitalRequestsScreenState extends State<HospitalRequestsScreen> {
                 : _filter == 'open'
                 ? (r['status'] == 'open' &&
                     (_Cp.applyClosesAt(r)?.isAfter(now) ?? false))
-                : (r['claimedAgencyId'] ?? '').toString() == _agencyId))
+                : _isOurs(r)))
           r
     ];
   }
@@ -126,7 +226,9 @@ class _HospitalRequestsScreenState extends State<HospitalRequestsScreen> {
                               child: CircularProgressIndicator(color: AppTheme.primaryTeal));
                         }
                         final list = _visible(snap.data!);
-                        if (list.isEmpty) {
+                        final teams =
+                            _filter == 'mine' ? _ourTeams : const <Map<String, dynamic>>[];
+                        if (list.isEmpty && teams.isEmpty) {
                           return Center(
                             child: Padding(
                               padding: const EdgeInsets.all(32),
@@ -168,11 +270,18 @@ class _HospitalRequestsScreenState extends State<HospitalRequestsScreen> {
                             ),
                           );
                         }
-                        return ListView.separated(
+                        return ListView(
                           padding: const EdgeInsets.all(16),
-                          itemCount: list.length,
-                          separatorBuilder: (_, __) => const SizedBox(height: 14),
-                          itemBuilder: (_, i) => _card(list[i]),
+                          children: [
+                            for (final t in teams) ...[
+                              _ourTeamCard(t),
+                              const SizedBox(height: 14),
+                            ],
+                            for (final r in list) ...[
+                              _card(r),
+                              const SizedBox(height: 14),
+                            ],
+                          ],
                         );
                       },
                     ),

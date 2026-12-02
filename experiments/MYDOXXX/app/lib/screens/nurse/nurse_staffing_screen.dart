@@ -271,7 +271,6 @@ class _CarePhysicianHomeScreenState extends State<NurseStaffingScreen> {
     setState(() => _busy.add(id));
     try {
       await _Cp.generateArrivalOtp(s);
-      _snack('OTP ready. Show it to the hospital.');
     } catch (e) {
       _snack(ErrorMessages.of(e, action: 'get the OTP'), error: true);
     } finally {

@@ -35,12 +35,18 @@ class NurseAgencyLeave {
 
   /// Who covers the duty ('' while a relief physician is being found).
   final String coveredBy;
+
+  /// The shift's start and end (as saved on the leave request).
+  final DateTime? start;
+  final DateTime? end;
   const NurseAgencyLeave({
     required this.uid,
     required this.name,
     required this.hospital,
     required this.shiftLabel,
     required this.coveredBy,
+    this.start,
+    this.end,
   });
 }
 
@@ -143,6 +149,8 @@ class NurseAgencyDayDuties {
         shiftLabel: '${slot.shift.label} duty',
         coveredBy:
             status == 'accepted' ? (r['acceptedByName'] ?? '').toString() : '',
+        start: slot.start,
+        end: slot.end,
       ));
     }
     return out;

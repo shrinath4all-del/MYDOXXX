@@ -13,12 +13,9 @@ import '../../nurse/nurse_my_duties_view.dart'
     show NurseDutyPhase, nursePhaseOfShift, nursePhaseOfSlot, nurseSlotRangeText, nurseClockText;
 import '../../../utils/ist_clock.dart';
 
-typedef _Cp = NurseStaffingService;
+import '../control_room_widgets.dart' show mdy;
 
-const _months = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov',
-  'Dec'
-];
+typedef _Cp = NurseStaffingService;
 
 /// What the agency's own nurses are doing: where each one works,
 /// and their ongoing, upcoming and completed duties. Freelancers are not
@@ -51,7 +48,7 @@ class _AgencyDutiesScreenState extends State<NurseAgencyDutiesScreen> {
 
   String _dayText(DateTime utc) {
     final i = CareDutyClock.utcToIst(utc);
-    return '${i.day} ${_months[i.month - 1]}';
+    return mdy(i);
   }
 
   List<_Row> _rows(List<Map<String, dynamic>> shifts,

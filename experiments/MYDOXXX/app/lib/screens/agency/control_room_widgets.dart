@@ -1,3 +1,4 @@
+import '../../utils/ist_clock.dart';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
@@ -576,17 +577,20 @@ String formatInr(num v) {
   return '₹$sign${parts.join(',')},$last3';
 }
 
-String hhmm(DateTime? t) => t == null
-    ? '—'
-    : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-
-String longDate(DateTime d) {
-  const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
-    'Nov', 'Dec'
-  ];
-  return '${d.day} ${months[d.month - 1]} ${d.year}';
+/// A time of day in India time, 12-hour: "9:05 AM", "3:00 PM".
+String hhmm(DateTime? t) {
+  if (t == null) return '—';
+  // a real instant becomes India time; an India wall-clock time is shown as is
+  final i = IstClock.wall(t);
+  final h = i.hour % 12 == 0 ? 12 : i.hour % 12;
+  return '$h:${i.minute.toString().padLeft(2, '0')} ${i.hour < 12 ? 'AM' : 'PM'}';
 }
+
+/// A date as MM/DD/YYYY: "11/25/2026".
+String mdy(DateTime d) =>
+    '${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}/${d.year}';
+
+String longDate(DateTime d) => mdy(d);
 
 const Map<String, String> periodLabels = {
   'today': 'today',
