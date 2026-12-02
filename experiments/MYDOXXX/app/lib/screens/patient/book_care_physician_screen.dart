@@ -227,7 +227,7 @@ class _BookCarePhysicianScreenState extends State<BookCarePhysicianScreen> {
   }
 
   Widget _serviceGrid() => StreamBuilder<List<Map<String, dynamic>>>(
-        stream: _streams.get('services', _Cp.servicesStream),
+        stream: _streams.get('services', _Cp.homeVisitServicesStream),
         builder: (context, snap) {
           return SingleChildScrollView(
             padding: const EdgeInsets.all(20),

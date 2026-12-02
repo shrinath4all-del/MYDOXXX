@@ -801,6 +801,21 @@ class _CareDutyHomeScreenState extends State<CareDutyHomeScreen> {
                 const Text(
                     'You stay on the roster until a relief physician accepts.',
                     style: TextStyle(color: CpColors.muted, fontSize: 12.5)),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF7ED),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                      LeaveNotice.isShortNotice(slot.start, IstClock.now())
+                          ? 'This duty starts in less than 48 hours. Your leave is approved automatically unless your agency declines it.'
+                          : 'This duty is 48 hours or more away. Your agency must approve the leave.',
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<String>(
                   value: reason,
@@ -984,9 +999,13 @@ class _CareDutyHomeScreenState extends State<CareDutyHomeScreen> {
                 style: const TextStyle(fontSize: 12.5)),
           if (DutyRequestStatus.awaitingApproval(status))
             Text(
-                DutyRequestStatus.approverOf(r) == _Duty.platformId
-                    ? 'Waiting for MyDox to approve your leave.'
-                    : 'Waiting for your agency to approve your leave.',
+                LeaveNotice.declineOnly(r)
+                    ? 'Short notice: your leave is approved automatically'
+                        '${LeaveNotice.autoAt(r) == null ? '' : ' at ${LeaveNotice.timeText(LeaveNotice.autoAt(r)!)}'}'
+                        ' unless ${DutyRequestStatus.approverOf(r) == _Duty.platformId ? 'MyDox declines' : 'your agency declines'} it.'
+                    : DutyRequestStatus.approverOf(r) == _Duty.platformId
+                        ? 'Waiting for MyDox to approve your leave.'
+                        : 'Waiting for your agency to approve your leave.',
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
           if (status == 'declined' && r['leaveDeclined'] == true)
             const Text('Your agency did not approve this leave. Your duty is unchanged.',

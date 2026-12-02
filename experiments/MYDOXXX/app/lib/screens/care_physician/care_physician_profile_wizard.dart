@@ -579,8 +579,8 @@ class _CarePhysicianProfileWizardState
   List<Widget> _proceduresStep() => [
         _heading('Services you can perform',
             note:
-                'The same services patients book at home. Pick everything you are competent and willing to do unsupervised. Patients\' requests for these services come to you.'),
-        // the same services patients book at home (one list for both)
+                'Services patients book at home and procedures hospitals book (ECG interpretation, intubation…). Pick everything you are competent and willing to do unsupervised. Requests for these services come to you.'),
+        // one list: home-visit services and hospital-only procedures
         if (_serviceList == null)
           const Padding(
               padding: EdgeInsets.all(24),

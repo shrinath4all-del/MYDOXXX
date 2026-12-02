@@ -308,3 +308,69 @@ class CareDutyRoster {
         .fold(0, (t, s) => t + s.shift.hours);
   }
 }
+
+/// When an agency answers a leave request (care physicians and nurses).
+///
+/// Every time given here may be a real instant or an India wall-clock time
+/// (see IstClock); they are compared as instants, whatever zone the device
+/// is in.
+///
+/// Asked [approvalNotice] (48 hours) or more before the duty: the agency
+/// must approve it. Asked with less notice: the agency can only decline; a
+/// leave it has not declined by [autoApproveAt] is approved automatically.
+class LeaveNotice {
+  LeaveNotice._();
+
+  static const Duration approvalNotice = Duration(hours: 48);
+
+  /// How long the agency has to decline a short-notice leave.
+  static const Duration declineWindow = Duration(hours: 1);
+
+  /// A short-notice leave is approved at least this long before the duty,
+  /// so there is time to find a relief.
+  static const Duration reliefTime = Duration(hours: 2);
+
+  static const String approveMode = 'approve';
+  static const String declineOnlyMode = 'decline_only';
+
+  /// Less than 48 hours before the duty starts.
+  static bool isShortNotice(DateTime dutyStart, DateTime now) =>
+      IstClock.toInstant(dutyStart).difference(IstClock.toInstant(now)) <
+      approvalNotice;
+
+  /// When a short-notice leave is approved if the agency has not declined:
+  /// an hour after asking, but no later than two hours before the duty.
+  /// A real instant (stored with its `Z`).
+  static DateTime autoApproveAt(DateTime dutyStart, DateTime now) {
+    final asked = IstClock.toInstant(now);
+    var at = asked.add(declineWindow);
+    final latest = IstClock.toInstant(dutyStart).subtract(reliefTime);
+    if (latest.isBefore(at)) at = latest;
+    if (at.isBefore(asked)) at = asked;
+    return at;
+  }
+
+  /// The agency can only decline this request (it approves itself).
+  static bool declineOnly(Map<String, dynamic> r) =>
+      r['leaveMode'] == declineOnlyMode;
+
+  /// The auto-approval moment, as India time.
+  static DateTime? autoAt(Map<String, dynamic> r) =>
+      IstClock.tryParse((r['autoApproveAt'] ?? '').toString());
+
+  /// The decline window of a short-notice leave has closed.
+  static bool windowClosed(Map<String, dynamic> r, DateTime now) {
+    final at = autoAt(r);
+    return declineOnly(r) &&
+        at != null &&
+        !IstClock.toInstant(now).isBefore(IstClock.toInstant(at));
+  }
+
+  /// "8:15 PM" style India time for the auto-approval moment.
+  static String timeText(DateTime t) {
+    final l = IstClock.wall(t);
+    final h = l.hour % 12 == 0 ? 12 : l.hour % 12;
+    final m = l.minute.toString().padLeft(2, '0');
+    return '$h:$m ${l.hour < 12 ? 'AM' : 'PM'}';
+  }
+}

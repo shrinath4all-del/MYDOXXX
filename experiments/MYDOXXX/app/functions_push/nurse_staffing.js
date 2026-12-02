@@ -452,9 +452,13 @@ exports.notifyNurseDutyRequest = onDocumentWritten("nurse_duty_requests/{id}", a
       // the nurse's agency approves the leave first (a freelancer's goes to
       // the MyDox admin panel, no push)
       if (after.approverId && after.approverId !== "platform") {
-        await notify([after.approverId], {
+        await notify([after.approverId], after.leaveMode === "decline_only" ? {
+          title: "Short-notice leave",
+          body: `${who} asks for leave on ${nurseDutyText(after.sourceKey)} (less than 48 hours away). It is approved automatically unless you decline it in Leave requests.`,
+          data,
+        } : {
           title: "Leave request",
-          body: `${who} asks for leave on ${nurseDutyText(after.sourceKey)}. Open Leave requests to answer.`,
+          body: `${who} asks for leave on ${nurseDutyText(after.sourceKey)}. Open Leave requests to approve or decline.`,
           data,
         });
       }
@@ -546,6 +550,26 @@ exports.nurseShiftSweep = onSchedule(
   async () => {
     const now = Date.now();
     const stamp = new Date(now).toISOString();
+
+    // short-notice leave (less than 48 hours ahead) the agency did not
+    // decline in time: approved automatically (the status change offers
+    // the duty to the relief pool)
+    const leaves = await db.collection("nurse_duty_requests")
+      .where("status", "==", "awaiting_agency").get();
+    for (const d of leaves.docs) {
+      const r = d.data();
+      if (r.type !== "leave" || r.leaveMode !== "decline_only") continue;
+      const at = Date.parse(r.autoApproveAt || "");
+      if (!(at <= now)) continue;
+      try {
+        await moveStatus(d.ref, "awaiting_agency",
+          (x) => x.leaveMode === "decline_only",
+          { status: "pending", poolUids: list(r.pendingPoolUids),
+            approvedAt: stamp, autoApproved: true });
+      } catch (e) {
+        console.error("leave auto-approve failed", d.id, e);
+      }
+    }
 
     const open = await db.collection("nurse_shifts").where("status", "==", "open").get();
     for (const d of open.docs) {

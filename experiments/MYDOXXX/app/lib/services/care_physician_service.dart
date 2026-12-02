@@ -1709,6 +1709,17 @@ class CarePhysicianService {
   static Stream<List<Map<String, dynamic>>> servicesStream() =>
       _db.collection(servicesCol).snapshots().map(servicesOf);
 
+  /// A service only hospitals book (ECG interpretation, intubation…): it is
+  /// on the care physician's profile and the hospital's booking form, not
+  /// in the patient's home-visit list.
+  static bool isHospitalOnly(Map<String, dynamic> s) =>
+      s['hospitalOnly'] == true;
+
+  /// The services a patient can book for a home visit.
+  static Stream<List<Map<String, dynamic>>> homeVisitServicesStream() =>
+      servicesStream()
+          .map((l) => [for (final s in l) if (!isHospitalOnly(s)) s]);
+
   /// Home-visit time slots a patient can pick (start times).
   static List<String> visitTimes() => [for (final h in homeHours) hourKey(h)];
 
