@@ -366,6 +366,13 @@ class LeaveNotice {
         !IstClock.toInstant(now).isBefore(IstClock.toInstant(at));
   }
 
+  /// A short-notice leave still waiting whose decline window has closed:
+  /// what the timed approval (the server sweep) acts on.
+  static bool dueForAutoApproval(Map<String, dynamic> r, DateTime now) =>
+      r['type'] == 'leave' &&
+      r['status'] == 'awaiting_agency' &&
+      windowClosed(r, now);
+
   /// "8:15 PM" style India time for the auto-approval moment.
   static String timeText(DateTime t) {
     final l = IstClock.wall(t);
