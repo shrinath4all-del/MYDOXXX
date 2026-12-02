@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../utils/ist_clock.dart';
+
 import '../../../utils/duty_request_status.dart';
 
 import '../../../models/care_duty_roster.dart';
@@ -108,8 +110,15 @@ class _LeaveRequestsScreenState extends State<NurseLeaveRequestsScreen> {
     final slot = DutySlot.parse((r['sourceKey'] ?? '').toString());
     final name = (r['requesterName'] ?? 'Nurse').toString();
     final uid = (r['requesterUid'] ?? '').toString();
+    final declineOnly = LeaveNotice.declineOnly(r);
+    final autoAt = LeaveNotice.autoAt(r);
+    final closed = LeaveNotice.windowClosed(r, IstClock.now());
     final (label, color) = switch (status) {
+      'awaiting_agency' when declineOnly =>
+        ('SHORT NOTICE', ControlRoomColors.orange),
       'awaiting_agency' || 'awaiting_hospital' => ('NEEDS YOUR ANSWER', ControlRoomColors.orange),
+      'pending' when r['autoApproved'] == true =>
+        ('AUTO-APPROVED', ControlRoomColors.green),
       'declined' => ('DECLINED', ControlRoomColors.red),
       'accepted' => ('COVERED', ControlRoomColors.green),
       'withdrawn' => ('WITHDRAWN', ControlRoomColors.muted),
@@ -161,6 +170,28 @@ class _LeaveRequestsScreenState extends State<NurseLeaveRequestsScreen> {
                 style: const TextStyle(
                     fontSize: 12.5, fontWeight: FontWeight.w600)),
           if (DutyRequestStatus.awaitingApproval(status)) ...[
+            const SizedBox(height: 6),
+            Text(
+                declineOnly
+                    ? (closed
+                        ? 'Asked less than 48 hours before the duty. The time to decline has passed: it is being approved automatically.'
+                        : 'Asked less than 48 hours before the duty. It is approved automatically${autoAt == null ? '' : ' at ${LeaveNotice.timeText(autoAt)}'} unless you decline it.')
+                    : 'Asked 48 hours or more before the duty. The leave is approved only when you approve it.',
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: ControlRoomColors.ink)),
+          ],
+          if (DutyRequestStatus.awaitingApproval(status) && declineOnly && !closed) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                  onPressed: _busy ? null : () => _decide(r, false),
+                  child: const Text('Decline leave')),
+            ),
+          ],
+          if (DutyRequestStatus.awaitingApproval(status) && !declineOnly) ...[
             const SizedBox(height: 10),
             Row(children: [
               Expanded(

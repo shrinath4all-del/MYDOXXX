@@ -48,11 +48,16 @@ class NurseDutyHomeScreen extends StatefulWidget {
   final Map<String, dynamic> me; // care_physicians doc with 'uid'
   final VoidCallback onOpenShifts; // the shifts, jobs and profile screens
   final VoidCallback onLogout;
+
+  /// Shown inside the nurse's dashboard (under the Duty roster
+  /// pill): no app bar or bottom bar; the sections are pills on top.
+  final bool embedded;
   const NurseDutyHomeScreen({
     super.key,
     required this.me,
     required this.onOpenShifts,
     required this.onLogout,
+    this.embedded = false,
   });
 
   @override
@@ -126,6 +131,9 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
                 orElse: () => teams.first);
             final teamRequests =
                 requests.where((r) => r['teamId'] == team['id'] || r['type'] == 'leave').toList();
+            if (widget.embedded) {
+              return _embedded(teams, team, teamRequests);
+            }
             return Scaffold(
               backgroundColor: CpColors.page,
               appBar: AppBar(
@@ -196,6 +204,79 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
           },
         ),
       ),
+    );
+  }
+
+  /// The roster inside the dashboard: section pills, then the section.
+  Widget _embedded(List<Map<String, dynamic>> teams, Map<String, dynamic> team,
+      List<Map<String, dynamic>> teamRequests) {
+    final needs = _needsMe(teamRequests);
+    final sections = [
+      (Icons.home_outlined, 'Home'),
+      (Icons.calendar_month_outlined, 'Roster'),
+      (Icons.swap_calls_rounded, needs > 0 ? 'Requests ($needs)' : 'Requests'),
+      (Icons.groups_outlined, 'My team'),
+    ];
+    return Container(
+      color: CpColors.page,
+      child: Column(children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+          child: Row(children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (var i = 0; i < sections.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        avatar: Icon(sections[i].$1,
+                            size: 16,
+                            color: _tab == i ? Colors.white : CpColors.navy),
+                        label: Text(sections[i].$2),
+                        selected: _tab == i,
+                        showCheckmark: false,
+                        selectedColor: _teal,
+                        labelStyle: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: _tab == i ? Colors.white : CpColors.ink),
+                        onSelected: (_) => setState(() => _tab = i),
+                      ),
+                    ),
+                ]),
+              ),
+            ),
+            if (teams.length > 1)
+              PopupMenuButton<String>(
+                tooltip: 'Hospital team',
+                icon: const Icon(Icons.swap_horiz_rounded),
+                onSelected: (id) => setState(() => _teamId = id),
+                itemBuilder: (_) => [
+                  for (final t in teams)
+                    PopupMenuItem(
+                        value: t['id'].toString(),
+                        child: Text((t['hospitalName'] ?? '').toString())),
+                ],
+              ),
+          ]),
+        ),
+        Expanded(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: switch (_tab) {
+                1 => _rosterTab(team),
+                2 => _requestsTab(team, teamRequests),
+                3 => _teamTab(team),
+                _ => _homeTab(team, teamRequests),
+              },
+            ),
+          ),
+        ),
+      ]),
     );
   }
 
@@ -720,6 +801,21 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
                 const Text(
                     'You stay on the roster until a relief nurse accepts.',
                     style: TextStyle(color: CpColors.muted, fontSize: 12.5)),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF7ED),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                      LeaveNotice.isShortNotice(slot.start, IstClock.now())
+                          ? 'This duty starts in less than 48 hours. Your leave is approved automatically unless your agency declines it.'
+                          : 'This duty is 48 hours or more away. Your agency must approve the leave.',
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<String>(
                   value: reason,
@@ -903,9 +999,13 @@ class _CareDutyHomeScreenState extends State<NurseDutyHomeScreen> {
                 style: const TextStyle(fontSize: 12.5)),
           if (DutyRequestStatus.awaitingApproval(status))
             Text(
-                DutyRequestStatus.approverOf(r) == _Duty.platformId
-                    ? 'Waiting for MyDox to approve your leave.'
-                    : 'Waiting for your agency to approve your leave.',
+                LeaveNotice.declineOnly(r)
+                    ? 'Short notice: your leave is approved automatically'
+                        '${LeaveNotice.autoAt(r) == null ? '' : ' at ${LeaveNotice.timeText(LeaveNotice.autoAt(r)!)}'}'
+                        ' unless ${DutyRequestStatus.approverOf(r) == _Duty.platformId ? 'MyDox declines' : 'your agency declines'} it.'
+                    : DutyRequestStatus.approverOf(r) == _Duty.platformId
+                        ? 'Waiting for MyDox to approve your leave.'
+                        : 'Waiting for your agency to approve your leave.',
                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
           if (status == 'declined' && r['leaveDeclined'] == true)
             const Text('Your agency did not approve this leave. Your duty is unchanged.',

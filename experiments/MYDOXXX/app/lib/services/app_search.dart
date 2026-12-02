@@ -109,7 +109,7 @@ class AppSearch {
               SearchItem(SearchKind.therapy, (t['name'] ?? '').toString(),
                   subtitle: 'Therapy'),
           ])),
-      safe(CarePhysicianService.servicesStream().first.then((list) => [
+      safe(CarePhysicianService.homeVisitServicesStream().first.then((list) => [
             for (final s in list)
               SearchItem(SearchKind.careService, (s['name'] ?? '').toString(),
                   subtitle: 'Care physician home visit'),

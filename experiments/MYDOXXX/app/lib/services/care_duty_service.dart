@@ -537,11 +537,19 @@ class CareDutyService {
         }
       }
     }
-    // the agency/admin approves the leave first; only then is cover offered
+    // 48 hours or more ahead: the agency must approve. Less notice: the
+    // agency can only decline; not declined in time, it is approved.
+    final asked = IstClock.instant();
+    final short = LeaveNotice.isShortNotice(slot.start, asked);
     await _db.collection(requestsCol).add({
       'teamId': team['id'],
       'type': 'leave',
       'status': 'awaiting_agency',
+      'leaveMode':
+          short ? LeaveNotice.declineOnlyMode : LeaveNotice.approveMode,
+      if (short)
+        'autoApproveAt':
+            LeaveNotice.autoApproveAt(slot.start, asked).toIso8601String(),
       'approverId': approver,
       'hospitalName': team['hospitalName'],
       'agencyId': agencyId,
@@ -568,13 +576,22 @@ class CareDutyService {
       if (r == null || !DutyRequestStatus.canDecide(r, approverId)) {
         throw Exception('This leave request is already answered.');
       }
-      final now = IstClock.now().toIso8601String();
+      final at = IstClock.now();
+      final now = at.toIso8601String();
+      // a short-notice leave: the agency can only decline, and only in time
+      if (LeaveNotice.declineOnly(r) && approve) {
+        throw Exception('This leave is approved automatically unless you decline it.');
+      }
+      if (LeaveNotice.windowClosed(r, at)) {
+        throw Exception('The time to decline has passed. This leave is approved automatically.');
+      }
       if (approve) {
         tx.update(ref, {
           'status': 'pending',
           'poolUids': CarePhysicianService.listOf(r['pendingPoolUids']),
           'approvedAt': now,
           'approverId': approverId,
+          if (LeaveNotice.declineOnly(r)) 'autoApproved': true,
         });
       } else {
         tx.update(ref, {
